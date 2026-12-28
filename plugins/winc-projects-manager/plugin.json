@@ -22,7 +22,24 @@
       "linux": "${plugin:dir}/.winc-bin/winc-projects-manager"
     },
     "platforms": ["windows", "linux"],
-    "files": ["icons/project.svg", "icons/project-remote.svg"]
+    "files": ["icons/project.svg", "icons/project-remote.svg"],
+    "binaries": {
+      "linux-arm64": {
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.0/winc-projects-manager-linux-arm64.zip",
+        "sha256": "c3f9696caca692f866512f79d688fc2f17d89d8f0b478b4097a887f0ba374df3",
+        "size": 248245
+      },
+      "linux-x64": {
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.0/winc-projects-manager-linux-x64.zip",
+        "sha256": "29e919f2a98efa16874b5e0f0fc9529e4e5b0c8adea3c1c82ebcc93af5d43b33",
+        "size": 270191
+      },
+      "windows-x64": {
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.0/winc-projects-manager-windows-x64.zip",
+        "sha256": "64468d6ccac2182faf99e7ccce49e18751290c4a875e9b8957b044b2250fea21",
+        "size": 200808
+      }
+    }
   },
   "contributes": {
     "settings": [
