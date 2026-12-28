@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Build Windows targets with `-C target-feature=+crt-static` through `.cargo/config.toml`, so the
+  executable no longer depends on `VCRUNTIME140.dll`.
+- Releases are immutable: the Native workflow refuses to overwrite an existing release and checks
+  that the tag matches `v<version>`; `scripts/binaries.py` enforces the same rules and refuses to
+  change binaries already recorded for a tag.
+
 ## 0.1.0
 
 - First release: sidebar project list grouped by `group`, save the current folder as a project,

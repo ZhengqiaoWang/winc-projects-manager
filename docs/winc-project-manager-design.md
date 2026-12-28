@@ -1,4 +1,4 @@
-# winc-projects-manager 设计方案（v0.5，已实现）
+# winc-projects-manager 设计方案（v0.6，已实现）
 
 > 仓库：`git@github.com:ZhengqiaoWang/winc-projects-manager.git`，按 winc-registry 插件规范组织：插件目录为 `plugins/winc-projects-manager/`。
 
@@ -106,7 +106,7 @@
 - `main.command`：Windows/Linux 均指向 `${plugin:dir}/.winc-bin/winc-projects-manager(.exe)`。
 - `main.files`：`icons/project.svg`、`icons/project-remote.svg`（树项图标只在代码中引用，需显式列出才会被 `winc plugin pack` 打包）。
 - 打包注意：`winc plugin pack` 不打包以点号开头的目录，`.winc-bin/` 不进压缩包；开发插件直接从目录加载可用，分发时需通过 `main.binaries` 发布各平台二进制。
-- `main.binaries`（Registry 代码插件要求）：Registry 要求覆盖 `main.platforms` × `{arm64, x64}`，故列出 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64` 共 4 个压缩包（不支持 macOS），URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。压缩包内只需放对应平台的二进制，Winc 安装时解压到插件目录的 `.winc-bin`；清单与 locales/icons 等来自 Registry 固定的 `source.path` 仓库目录。打 tag 或手动触发 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `scripts/binaries.py <tag>`（或按同样规则回填）写入真实的 `url`/`sha256`/`size` 并提交。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
+- `main.binaries`（Registry 代码插件要求）：Registry 要求覆盖 `main.platforms` × `{arm64, x64}`，故列出 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64` 共 4 个压缩包（不支持 macOS），URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。压缩包内只需放对应平台的二进制，Winc 安装时解压到插件目录的 `.winc-bin`；清单与 locales/icons 等来自 Registry 固定的 `source.path` 仓库目录。打 tag 或手动触发 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `scripts/binaries.py <tag>`（或按同样规则回填）写入真实的 `url`/`sha256`/`size` 并提交。已发布的版本及其压缩包不可替换：每个新构建都要提升版本并使用新 tag；工作流只在 Release 不存在时创建，标签必须等于 `v<version>`；脚本同样校验标签并拒绝改动同一标签下已记录的二进制。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
 - `permissions`：
   - `projects`：`openFolder` 打开任意曾打开过的位置（含其他 SSH 主机）；
   - `{kind:"file", scope:"all"}`：读写配置目录中的 `projects.json` 并在编辑器打开，同时允许打开工作区外的本地文件夹；
@@ -123,7 +123,8 @@ winc-projects-manager/                  # 仓库根目录
   README.md  README.zh-CN.md            # 仓库说明（结构、构建、发布、注册）
   LICENSE                               # 仓库许可证（MIT）
   .gitignore                            # /target/、plugins/winc-projects-manager/.winc-bin/
-  .github/workflows/native.yml          # 检查、4 平台构建、GitHub Release
+  .cargo/config.toml                     # Windows 目标加 -C target-feature=+crt-static（静态 C 运行时）
+  .github/workflows/native.yml          # 检查、4 平台构建、GitHub Release（拒绝覆盖已有 Release）
   scripts/binaries.py                   # 发布后从 Release 附件写入 main.binaries
   tools/mock_winc.py                    # 协议级 mock 宿主冒烟测试（定位插件 .winc-bin）
   docs/winc-project-manager-design.md   # 本文档
@@ -216,5 +217,12 @@ v0.5（按 winc-registry 插件规范调整结构）：
 
 - 仓库改为规范布局：插件文件全部位于 `plugins/winc-projects-manager/`（清单、README、LICENSE、CHANGELOG、源码、locales、icons），`source.path` 即该目录；根目录新增仓库 README（中英文）、Cargo 工作区、`.github/workflows/native.yml`、`scripts/binaries.py`。
 - 插件 README 增加「程序处理的数据」说明（读取、保存与不向其他服务发送数据），并拆分为英文默认 `README.md` 与中文 `README.zh-CN.md`；根 README 说明仓库结构、构建、发布与注册步骤。
-- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 Windows x64/arm64 与 Linux x64/arm64 四个压缩包并创建 GitHub Release（Release 已存在时覆盖同名附件）；`scripts/binaries.py <tag>` 校验四个附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
+- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 Windows x64/arm64 与 Linux x64/arm64 四个压缩包并创建 GitHub Release；`scripts/binaries.py <tag>` 校验四个附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
 - 插件清单的 `id` 保持 `zhengqiaowang.winc-projects-manager`（两段以上、带发布者前缀，符合 Registry 规则）。
+
+v0.6（按 winc-registry 评审意见调整）：
+
+- 已发布版本不可变：`native.yml` 校验标签等于 `plugin.json` 的 `v<version>`，Release 已存在时报错退出而不再覆盖附件；`scripts/binaries.py` 要求标签与版本一致，且拒绝改动同一标签下已记录的二进制（`url`/`sha256`/`size`）。每次构建必须提升版本并使用新 tag。
+- Windows 静态链接 C 运行时：新增 `.cargo/config.toml`，为 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc` 设置 `-C target-feature=+crt-static`，生成的 exe 不依赖 `VCRUNTIME140.dll`（本地 `objdump -p` 已确认无 `VCRUNTIME140.dll` / `api-ms-win-crt-*` 导入）。
+- v0.1.0 的压缩包保持原样，不再重新构建或替换；静态 C 运行时与发布保护从下一个版本开始生效。
+- 注册文件（winc-registry PR #130）的固定提交改为 `1e60e199ce77c47c52d0d2e796d422843f70871c`：该提交的 `main.binaries` 含 `windows-arm64`，四个目标的 `sha256`/`size` 与 v0.1.0 Release 附件逐一核对一致；`9e7f6a9` 缺少 `windows-arm64` 且校验值不匹配。

@@ -11,7 +11,7 @@
 ## 环境要求
 
 - Winc 0.4.0 及以上，支持 v1 插件布局。
-- 适用于当前平台的预编译程序（Windows x64/arm64 与 Linux x64/arm64）；通过 Registry 安装时由 Winc 从本仓库的 GitHub Release 下载。
+- 适用于当前平台的预编译程序（Windows x64/arm64 与 Linux x64/arm64）；通过 Registry 安装时由 Winc 从本仓库的 GitHub Release 下载。Windows 版本静态链接 C 运行时，不需要 `VCRUNTIME140.dll` 或 Visual C++ 运行库。
 - 不依赖其他外部程序。从源码构建需要 Rust，见[仓库根目录的 README](https://github.com/ZhengqiaoWang/winc-projects-manager/blob/main/README.zh-CN.md)。
 
 ## 功能

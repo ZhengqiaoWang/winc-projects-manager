@@ -57,6 +57,8 @@ cargo build --release -p winc-projects-manager
 
 发布产物位于 `target/release/winc-projects-manager`（Windows 为 `target\release\winc-projects-manager.exe`）。
 
+`.cargo/config.toml` 为两个 Windows MSVC 目标传入 `-C target-feature=+crt-static`，Windows 可执行文件静态链接 C 运行时，不依赖 `VCRUNTIME140.dll`。
+
 本地开发时，把二进制复制到插件目录，再在 Winc 中把该目录加载为开发插件：
 
 ```sh
@@ -76,8 +78,10 @@ winc plugin check plugins/winc-projects-manager
 
 本插件是代码插件，清单必须在 `main.binaries` 中为每个支持的系统与架构列出预编译 ZIP。仓库的 [Native 工作流](.github/workflows/native.yml) 从本仓库源码构建并发布 GitHub Release。
 
+已发布的版本不可变更：不要替换或重新上传已有 Release 的压缩包，否则已登记的校验值会全部失效。每次构建都要使用新的版本号和新的标签。工作流只创建尚不存在的 Release，并检查标签等于 `plugin.json` 中的 `v<version>`；`scripts/binaries.py` 同样会检查标签，并拒绝改动某个标签下已记录的二进制文件。
+
 1. 更新 `plugins/winc-projects-manager/plugin.json` 与 `plugins/winc-projects-manager/Cargo.toml` 的版本号，并在 `CHANGELOG.md` 记录改动，提交并推送到 `main`。
-2. 打标签并推送（`git tag v0.1.0 && git push origin v0.1.0`），或在 Actions 中手动运行 **Native** 并填写标签。工作流会运行检查，为 Windows x64/arm64 与 Linux x64/arm64 构建 `winc-projects-manager-<os>-<arch>.zip`，并创建带这些压缩包的 GitHub Release。
+2. 用 `v<版本号>` 打标签并推送（`git tag v0.1.0 && git push origin v0.1.0`），或在 Actions 中手动运行 **Native** 并填写该标签。工作流会运行检查，为 Windows x64/arm64 与 Linux x64/arm64 构建 `winc-projects-manager-<os>-<arch>.zip`，并创建带这些压缩包的 GitHub Release。
 3. 在本机登录 GitHub CLI 后，把压缩包的地址、大小与 SHA-256 写入清单：
 
    ```sh
@@ -86,7 +90,7 @@ winc plugin check plugins/winc-projects-manager
    git commit -m "Add binaries for v0.1.0"
    ```
 
-   脚本读取 Release 附件，只改写 `main.binaries`；四个压缩包缺任何一个都不会写入。
+   脚本读取 Release 附件，只改写 `main.binaries`；四个压缩包缺任何一个、标签不等于 `v<版本号>`，或会改动该标签下已记录的二进制文件时，都不会写入。
 4. 在 [winc-registry](https://github.com/DEEIX-AI/winc-registry) 提交 `plugins/zhengqiaowang.winc-projects-manager.toml`，填写 `repository = "ZhengqiaoWang/winc-projects-manager"`、`path = "plugins/winc-projects-manager"`、版本、最新提交 SHA 与作者署名，并在 PR 中附上工作流运行记录。
 
 ## 许可证

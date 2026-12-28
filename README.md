@@ -63,6 +63,9 @@ cargo build --release -p winc-projects-manager
 The release binary is `target/release/winc-projects-manager` (Windows:
 `target\release\winc-projects-manager.exe`).
 
+`.cargo/config.toml` passes `-C target-feature=+crt-static` for both Windows MSVC targets, so the
+Windows executable links the C runtime statically and does not depend on `VCRUNTIME140.dll`.
+
 For development, copy the binary into the plugin directory and load that folder as a development
 plugin in Winc:
 
@@ -88,11 +91,17 @@ The plugin is a code plugin, so its manifest must list prebuilt ZIP archives for
 platform and architecture in `main.binaries`. The [Native workflow](.github/workflows/native.yml)
 builds them from this source and publishes a GitHub Release.
 
+A published version is immutable. Never replace or re-upload the archives of an existing release:
+every registered checksum would break. Use a new version and a new tag for each build. The
+workflow only creates a release that does not exist yet and checks that the tag equals
+`v<version>` from `plugin.json`; `scripts/binaries.py` enforces the same rule and refuses to
+change binaries already recorded for a tag.
+
 1. Update `version` in `plugins/winc-projects-manager/plugin.json` and
    `plugins/winc-projects-manager/Cargo.toml`, and add the release note to `CHANGELOG.md`. Commit and
    push to `main`.
-2. Tag the commit and push the tag (`git tag v0.1.0 && git push origin v0.1.0`), or run the **Native**
-   workflow manually with the tag as input. The workflow runs checks, builds
+2. Tag the commit with `v<version>` and push the tag (`git tag v0.1.0 && git push origin v0.1.0`),
+   or run the **Native** workflow manually with that tag as input. The workflow runs checks, builds
    `winc-projects-manager-<os>-<arch>.zip` for Windows x64/arm64 and Linux x64/arm64, and creates
    the GitHub Release with those archives.
 3. With the GitHub CLI authenticated, write the archive URLs, sizes and SHA-256 digests into the
@@ -105,7 +114,8 @@ builds them from this source and publishes a GitHub Release.
    ```
 
    The script reads the release assets and rewrites only `main.binaries`; it writes nothing if any of
-   the four archives is missing.
+   the four archives is missing, if the tag does not equal `v<version>`, or if it would change
+   binaries already recorded under that tag.
 4. Register the plugin in [winc-registry](https://github.com/DEEIX-AI/winc-registry) by adding
    `plugins/zhengqiaowang.winc-projects-manager.toml` with `repository = "ZhengqiaoWang/winc-projects-manager"`,
    `path = "plugins/winc-projects-manager"`, the version, the latest commit SHA and author credits,

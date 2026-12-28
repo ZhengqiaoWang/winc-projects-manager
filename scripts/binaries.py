@@ -6,6 +6,10 @@ Usage: python3 -I scripts/binaries.py <tag>
 The GitHub release <tag> of ZhengqiaoWang/winc-projects-manager must hold
 winc-projects-manager-<os>-<arch>.zip for every target of the plugin. Nothing is
 written unless all of them are present.
+
+The tag must equal v<version> from plugin.json. Published binaries are immutable:
+if the manifest already records a different digest or size under the same tag,
+the script refuses to rewrite it, so a new build needs a new version and tag.
 """
 
 import hashlib
@@ -197,6 +201,9 @@ def main():
     tag = sys.argv[1]
     text = MANIFEST.read_text(encoding="utf-8")
     manifest = json.loads(text)
+    version = manifest.get("version")
+    if tag != f"v{version}":
+        fail(f"tag {tag} does not match plugin version {version} (expected v{version})")
     targets = plugin_targets(manifest)
     release = json.loads(
         gh("release", "view", tag, "--repo", REPO, "--json", "assets,isDraft")
@@ -214,6 +221,17 @@ def main():
             target: describe(tag, assets[asset_name(target)], scratch)
             for target in targets
         }
+    for target in targets:
+        previous = old.get(target)
+        if (
+            isinstance(previous, dict)
+            and f"/releases/download/{tag}/" in str(previous.get("url", ""))
+            and previous != entries[target]
+        ):
+            fail(
+                f"{tag} already lists different binaries for {target}; "
+                "bump the version and use a new tag instead of replacing published archives"
+            )
     updated = rewrite(text, entries)
     parsed = json.loads(updated)
     if parsed["main"]["binaries"] != entries:

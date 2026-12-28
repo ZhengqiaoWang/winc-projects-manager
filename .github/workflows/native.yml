@@ -47,6 +47,7 @@ jobs:
     outputs:
       name: ${{ steps.name.outputs.name }}
     steps:
+      - uses: actions/checkout@v4
       - id: name
         env:
           INPUT: ${{ inputs.tag }}
@@ -61,6 +62,15 @@ jobs:
             *[!0-9A-Za-z._-]*) echo "Tag has unsupported characters: $name" >&2; exit 1 ;;
           esac
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Check version
+        env:
+          NAME: ${{ steps.name.outputs.name }}
+        run: |
+          version="$(python3 -c "import json; print(json.load(open('plugins/winc-projects-manager/plugin.json'))['version'])")"
+          if [ "$NAME" != "v$version" ]; then
+            echo "Tag $NAME must match the plugin version v$version. Bump the version and use a new tag." >&2
+            exit 1
+          fi
 
   build:
     needs: tag
@@ -144,13 +154,11 @@ jobs:
         run: |
           ls -l dist
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.zip \
-              --repo "$GITHUB_REPOSITORY" \
-              --clobber
-          else
-            gh release create "$TAG" dist/*.zip \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "$TAG" \
-              --generate-notes
+            echo "Release $TAG already exists. Published archives must not be replaced; bump the plugin version and push a new tag." >&2
+            exit 1
           fi
+          gh release create "$TAG" dist/*.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes
