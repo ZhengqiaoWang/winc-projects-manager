@@ -1,0 +1,598 @@
+//! winc-projects-manager：Winc Code 插件的主进程，事件循环与各交互流程。
+
+mod model;
+mod rpc;
+mod store;
+mod ui;
+
+use crate::model::{
+    display_order, group_item_id, group_projects, project_item_id, Doc, Location, Project,
+};
+use crate::rpc::{Rpc, RpcError};
+use crate::ui::{
+    clip_chars, current_project, switch_detail, View, BTN_EDIT, BTN_OPEN_CURRENT, BTN_OPEN_NEW,
+    BTN_RELOAD, BTN_SAVE, PAGE, STATUS_ID, TREE_ID,
+};
+use serde_json::{json, Map, Value};
+use std::path::PathBuf;
+
+struct App {
+    rpc: Rpc,
+    data_path: PathBuf,
+    doc: Doc,
+    data_error: Option<String>,
+    workspace: Option<Location>,
+    default_new_window: bool,
+    /// 当前在 tree 中选中的项 id（项目或分组）。
+    selected: Option<String>,
+    page_open: bool,
+}
+
+impl App {
+    fn new() -> Self {
+        Self {
+            rpc: Rpc::new(),
+            data_path: store::data_path(),
+            doc: Doc::default(),
+            data_error: None,
+            workspace: None,
+            default_new_window: true,
+            selected: None,
+            page_open: false,
+        }
+    }
+
+    fn reload(&mut self) {
+        match store::load(&self.data_path) {
+            Ok(doc) => {
+                self.doc = doc;
+                self.data_error = None;
+            }
+            Err(error) => {
+                self.doc = Doc::default();
+                self.data_error = Some(error);
+            }
+        }
+    }
+
+    fn prune_selection(&mut self) {
+        let Some(selected) = self.selected.clone() else {
+            return;
+        };
+        if self.data_error.is_some() {
+            self.selected = None;
+            return;
+        }
+        let project_ok = self
+            .doc
+            .projects
+            .iter()
+            .any(|project| project_item_id(project) == selected);
+        let group_ok = group_projects(&self.doc.projects)
+            .iter()
+            .any(|group| group_item_id(group.name.as_deref()) == selected);
+        if !project_ok && !group_ok {
+            self.selected = None;
+        }
+    }
+
+    fn current_project(&self) -> Option<&Project> {
+        current_project(&self.doc.projects, self.workspace.as_ref())
+    }
+
+    fn update_status(&mut self) {
+        let current = if self.data_error.is_some() {
+            None
+        } else {
+            self.current_project().cloned()
+        };
+        match current {
+            Some(project) => self.rpc.notify(
+                "winc/setStatus",
+                json!({
+                    "id": STATUS_ID,
+                    "text": format!("项目：{}", project.alias),
+                    "tooltip": project.location.display(),
+                    "align": "left"
+                }),
+            ),
+            None => self
+                .rpc
+                .notify("winc/setStatus", json!({"id": STATUS_ID, "text": null})),
+        }
+    }
+
+    fn notify_info(&mut self, message: &str) {
+        self.rpc.notify(
+            "winc/notify",
+            json!({"message": clip_chars(message, 400), "level": "info"}),
+        );
+    }
+
+    fn notify_error(&mut self, message: &str) {
+        self.rpc.notify(
+            "winc/notify",
+            json!({"message": clip_chars(message, 400), "level": "error"}),
+        );
+    }
+
+    fn render_page(&mut self) {
+        let nodes = ui::build_nodes(&View {
+            projects: &self.doc.projects,
+            workspace: self.workspace.as_ref(),
+            selected: self.selected.as_deref(),
+            error: self.data_error.as_deref(),
+        });
+        self.rpc
+            .notify("winc/render", json!({"page": PAGE, "nodes": nodes}));
+    }
+
+    fn render_if_open(&mut self) {
+        if self.page_open {
+            self.render_page();
+        }
+    }
+
+    // ---- 事件分发 ----
+
+    fn dispatch(&mut self, message: &Value) {
+        let Some(method) = message.get("method").and_then(Value::as_str) else {
+            return;
+        };
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+        match method {
+            "winc/initialize" => self.on_initialize(&params),
+            "winc/settingsChanged" => {
+                self.default_new_window = parse_default_new_window(params.get("settings"));
+            }
+            "winc/workspaceChanged" => {
+                self.workspace = parse_workspace(&params);
+                self.reload();
+                self.prune_selection();
+                self.update_status();
+                self.render_if_open();
+            }
+            "winc/pageOpened" => {
+                if params.get("page").and_then(Value::as_str) == Some(PAGE) {
+                    self.page_open = true;
+                    self.reload();
+                    self.prune_selection();
+                    self.render_page();
+                }
+            }
+            "winc/pageClosed" => {
+                if params.get("page").and_then(Value::as_str) == Some(PAGE) {
+                    self.page_open = false;
+                }
+            }
+            "winc/click" => self.on_click(&params),
+            "winc/change" => self.on_change(&params),
+            "winc/action"
+                if params.get("action").and_then(Value::as_str) == Some("quick-switch") =>
+            {
+                self.quick_switch();
+            }
+            "winc/statusClicked" if params.get("id").and_then(Value::as_str) == Some(STATUS_ID) => {
+                self.quick_switch();
+            }
+            _ => {}
+        }
+    }
+
+    fn on_initialize(&mut self, params: &Value) {
+        self.workspace = parse_workspace(params.get("workspace").unwrap_or(&Value::Null));
+        self.default_new_window = parse_default_new_window(params.get("settings"));
+        self.selected = None;
+        self.page_open = false;
+        self.reload();
+        self.update_status();
+    }
+
+    fn on_click(&mut self, params: &Value) {
+        if params.get("page").and_then(Value::as_str) != Some(PAGE) {
+            return;
+        }
+        let Some(id) = params.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        match id {
+            TREE_ID => {
+                if let Some(item) = params.get("item").and_then(Value::as_str) {
+                    self.selected = Some(item.to_string());
+                }
+                self.reload();
+                self.prune_selection();
+                self.update_status();
+                self.render_if_open();
+            }
+            BTN_SAVE => self.on_save_current(),
+            BTN_OPEN_NEW => self.on_open_selected(true),
+            BTN_OPEN_CURRENT => self.on_open_selected(false),
+            BTN_EDIT => self.on_edit_data(),
+            BTN_RELOAD => self.on_reload_clicked(),
+            _ => {}
+        }
+    }
+
+    fn on_change(&mut self, params: &Value) {
+        if params.get("page").and_then(Value::as_str) != Some(PAGE) {
+            return;
+        }
+        if params.get("id").and_then(Value::as_str) != Some(TREE_ID) {
+            return;
+        }
+        if params.get("property").and_then(Value::as_str) != Some("selected") {
+            // 展开/折叠由 Winc 本地维护，下次渲染重复 expanded: true 不会覆盖用户的选择。
+            return;
+        }
+        self.selected = params
+            .get("value")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        self.reload();
+        self.prune_selection();
+        self.render_if_open();
+    }
+
+    // ---- 保存当前文件夹 ----
+
+    fn on_save_current(&mut self) {
+        self.reload();
+        if let Some(error) = self.data_error.clone() {
+            self.notify_error(&format!("projects.json 有错误，暂时无法保存：{error}"));
+            self.prune_selection();
+            self.render_if_open();
+            return;
+        }
+        let Some(workspace) = self.workspace.clone() else {
+            self.notify_info("当前窗口没有打开文件夹");
+            self.render_if_open();
+            return;
+        };
+        let key = workspace.key();
+        if let Some(existing) = self
+            .doc
+            .projects
+            .iter()
+            .find(|project| project.location.key() == key)
+        {
+            let id = project_item_id(existing);
+            let alias = existing.alias.clone();
+            self.selected = Some(id);
+            self.notify_info(&format!("项目已存在：{alias}"));
+            self.render_if_open();
+            return;
+        }
+
+        let default_alias = workspace.default_alias();
+        let reply = self.rpc.request(
+            "winc/showInput",
+            json!({
+                "title": "保存当前文件夹为项目",
+                "value": default_alias,
+                "placeholder": "项目别名"
+            }),
+        );
+        let raw = match reply {
+            Ok(value) => match value.get("value").and_then(Value::as_str) {
+                Some(text) => text.trim().to_string(),
+                None => return,
+            },
+            Err(error) => {
+                self.notify_error(&format!("无法输入项目别名：{}", error.message));
+                self.render_if_open();
+                return;
+            }
+        };
+        let alias = if raw.is_empty() { default_alias } else { raw };
+
+        // 弹窗期间其他窗口可能改过文件，重新读取后再写入。
+        self.reload();
+        if let Some(error) = self.data_error.clone() {
+            self.notify_error(&format!("projects.json 有错误，暂时无法保存：{error}"));
+            self.prune_selection();
+            self.render_if_open();
+            return;
+        }
+        if let Some(existing) = self
+            .doc
+            .projects
+            .iter()
+            .find(|project| project.location.key() == key)
+        {
+            let id = project_item_id(existing);
+            let existing_alias = existing.alias.clone();
+            self.selected = Some(id);
+            self.notify_info(&format!("项目已存在：{existing_alias}"));
+            self.render_if_open();
+            return;
+        }
+
+        let project = Project {
+            alias,
+            group: None,
+            tags: Vec::new(),
+            location: workspace,
+            extra: Map::new(),
+        };
+        let id = project_item_id(&project);
+        let saved_alias = project.alias.clone();
+        self.doc.projects.push(project);
+        if let Err(error) = store::save(&self.data_path, &self.doc) {
+            self.doc.projects.pop();
+            self.notify_error(&format!("保存失败：{error}"));
+            self.render_if_open();
+            return;
+        }
+        self.selected = Some(id);
+        self.notify_info(&format!("已保存项目：{saved_alias}"));
+        self.update_status();
+        self.render_if_open();
+    }
+
+    // ---- 打开项目 ----
+
+    fn selected_project(&self) -> Option<Project> {
+        let selected = self.selected.as_deref()?;
+        self.doc
+            .projects
+            .iter()
+            .find(|project| project_item_id(project) == selected)
+            .cloned()
+    }
+
+    fn on_open_selected(&mut self, new_window: bool) {
+        self.reload();
+        self.prune_selection();
+        if let Some(error) = self.data_error.clone() {
+            self.notify_error(&format!("projects.json 有错误，无法打开项目：{error}"));
+            self.render_if_open();
+            return;
+        }
+        let Some(project) = self.selected_project() else {
+            self.notify_info("请先在列表中选择一个项目");
+            self.render_if_open();
+            return;
+        };
+        self.open_project(&project, new_window);
+    }
+
+    fn open_project(&mut self, project: &Project, new_window: bool) {
+        let params = match &project.location {
+            Location::Local { path } => {
+                json!({"path": path, "newWindow": new_window})
+            }
+            Location::Remote { host, path } => {
+                json!({"remote": {"host": host, "path": path}, "newWindow": new_window})
+            }
+        };
+        match self.rpc.request("winc/openFolder", params) {
+            Ok(_) => {}
+            Err(error) => {
+                self.notify_error(&open_error(&error));
+                self.render_if_open();
+            }
+        }
+    }
+
+    // ---- 数据文件与刷新 ----
+
+    fn on_edit_data(&mut self) {
+        self.reload();
+        if let Err(error) = store::ensure_exists(&self.data_path) {
+            self.notify_error(&format!("无法创建数据文件：{error}"));
+            self.render_if_open();
+            return;
+        }
+        let path = self.data_path.to_string_lossy().into_owned();
+        self.rpc
+            .notify("winc/openFile", json!({"path": path, "view": "text"}));
+        self.render_if_open();
+    }
+
+    fn on_reload_clicked(&mut self) {
+        self.reload();
+        self.prune_selection();
+        self.update_status();
+        self.render_if_open();
+        match self.data_error.clone() {
+            Some(error) => self.notify_error(&format!("projects.json 解析失败：{error}")),
+            None => self.notify_info("已重新加载 projects.json"),
+        }
+    }
+
+    // ---- 快速切换 ----
+
+    fn quick_switch(&mut self) {
+        self.reload();
+        self.prune_selection();
+        if let Some(error) = self.data_error.clone() {
+            self.notify_error(&format!("projects.json 有错误，无法切换项目：{error}"));
+            self.render_if_open();
+            return;
+        }
+        if self.doc.projects.is_empty() {
+            self.notify_info("还没有保存的项目");
+            self.render_if_open();
+            return;
+        }
+
+        let ordered: Vec<Project> = display_order(&self.doc.projects)
+            .into_iter()
+            .cloned()
+            .collect();
+        if ordered.len() > 1000 {
+            self.notify_error("项目数量超过 1000，快速切换无法列出全部项目；请使用侧边栏");
+            return;
+        }
+        let current_key = self.current_project().map(|project| project.location.key());
+        let selected = current_key.as_ref().and_then(|key| {
+            ordered
+                .iter()
+                .position(|project| project.location.key() == *key)
+        });
+        let items: Vec<Value> = ordered
+            .iter()
+            .map(|project| {
+                let key = project.location.key();
+                let is_current = current_key.as_deref() == Some(key.as_str());
+                let label = if is_current {
+                    format!("• {}", clip_chars(&project.alias, 198))
+                } else {
+                    clip_chars(&project.alias, 200)
+                };
+                let detail = switch_detail(project);
+                let mut item = json!({"label": label});
+                if !detail.is_empty() {
+                    item["detail"] = json!(detail);
+                }
+                item
+            })
+            .collect();
+        let mut params = json!({
+            "title": "打开项目",
+            "items": items,
+            "placeholder": "按名称、分组、标签或路径筛选"
+        });
+        if let Some(index) = selected {
+            params["selected"] = json!(index);
+        }
+        match self.rpc.request("winc/showPick", params) {
+            Ok(value) => {
+                let Some(index) = value.get("index").and_then(Value::as_u64) else {
+                    return;
+                };
+                let Some(project) = ordered.get(index as usize).cloned() else {
+                    return;
+                };
+                self.open_project(&project, self.default_new_window);
+            }
+            Err(error) => {
+                self.notify_error(&format!("无法打开项目列表：{}", error.message));
+            }
+        }
+    }
+}
+
+fn parse_default_new_window(settings: Option<&Value>) -> bool {
+    !matches!(
+        settings
+            .and_then(|settings| settings.get("defaultOpenMode"))
+            .and_then(Value::as_str),
+        Some("currentWindow")
+    )
+}
+
+/// `winc/initialize.workspace` 与 `winc/workspaceChanged` 中的位置：
+/// `{"path": "...", "remote": null}` 或 `{"path": null, "remote": {"host", "path"}}`，或 null。
+fn parse_workspace(value: &Value) -> Option<Location> {
+    let object = value.as_object()?;
+    if let Some(remote) = object.get("remote").and_then(Value::as_object) {
+        let host = remote.get("host").and_then(Value::as_str).unwrap_or("");
+        let path = remote.get("path").and_then(Value::as_str).unwrap_or("");
+        if !host.is_empty() && !path.is_empty() {
+            return Some(Location::Remote {
+                host: host.to_string(),
+                path: path.to_string(),
+            });
+        }
+    }
+    let path = object
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())?;
+    Some(Location::Local {
+        path: path.to_string(),
+    })
+}
+
+fn open_error(error: &RpcError) -> String {
+    match error.code {
+        -32004 => "操作已超时，请在 Winc 中重新操作后再试".to_string(),
+        -32006 => "SSH 主机不可用或无法连接".to_string(),
+        -32007 => "目标不是可以打开的文件夹".to_string(),
+        -32010 => "缺少打开该位置的权限".to_string(),
+        -32602 => "打开参数无效".to_string(),
+        _ => format!("打开失败（{}）：{}", error.code, error.message),
+    }
+}
+
+fn main() {
+    let mut app = App::new();
+    while let Some(message) = app.rpc.next_message() {
+        if message.get("method").and_then(Value::as_str) == Some("winc/exit") {
+            break;
+        }
+        app.dispatch(&message);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_local_remote_and_null_workspace() {
+        assert_eq!(parse_workspace(&Value::Null), None);
+        assert_eq!(
+            parse_workspace(&json!({"path": "C:/work/demo", "remote": null})),
+            Some(Location::Local {
+                path: "C:/work/demo".to_string()
+            })
+        );
+        assert_eq!(
+            parse_workspace(
+                &json!({"path": null, "remote": {"host": "me@build", "path": "/srv/app"}})
+            ),
+            Some(Location::Remote {
+                host: "me@build".to_string(),
+                path: "/srv/app".to_string()
+            })
+        );
+        assert_eq!(parse_workspace(&json!({"path": "", "remote": null})), None);
+    }
+
+    #[test]
+    fn default_open_mode_defaults_to_new_window() {
+        assert!(parse_default_new_window(None));
+        assert!(parse_default_new_window(Some(&json!({}))));
+        assert!(parse_default_new_window(Some(
+            &json!({"defaultOpenMode": "newWindow"})
+        )));
+        assert!(parse_default_new_window(Some(
+            &json!({"defaultOpenMode": "weird"})
+        )));
+        assert!(!parse_default_new_window(Some(
+            &json!({"defaultOpenMode": "currentWindow"})
+        )));
+    }
+
+    #[test]
+    fn maps_open_folder_errors() {
+        assert!(open_error(&RpcError {
+            code: -32004,
+            message: "x".into()
+        })
+        .contains("超时"));
+        assert!(open_error(&RpcError {
+            code: -32006,
+            message: "x".into()
+        })
+        .contains("SSH"));
+        assert!(open_error(&RpcError {
+            code: -32007,
+            message: "x".into()
+        })
+        .contains("文件夹"));
+        assert!(open_error(&RpcError {
+            code: -32010,
+            message: "x".into()
+        })
+        .contains("权限"));
+        assert!(open_error(&RpcError {
+            code: -1,
+            message: "boom".into()
+        })
+        .contains("boom"));
+    }
+}

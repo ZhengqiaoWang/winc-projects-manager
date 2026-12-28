@@ -1,0 +1,9 @@
+{
+  "plugin.name": "winc-projects-manager",
+  "plugin.description": "保存本地和 SSH 项目目录，按分组和标签查看，并在新窗口或当前窗口中快速打开。",
+  "page.projects.title": "项目",
+  "setting.defaultOpenMode.title": "快速切换的打开方式",
+  "setting.defaultOpenMode.description": "用快捷键或点击状态栏切换项目时，在新窗口还是当前窗口中打开。侧边栏里的两个打开按钮不受此设置影响。",
+  "setting.defaultOpenMode.newWindow": "新窗口",
+  "setting.defaultOpenMode.currentWindow": "当前窗口"
+}

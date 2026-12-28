@@ -1,0 +1,96 @@
+# winc-projects-manager
+
+[English](README.md) · 简体中文
+
+[Winc](https://winc.si) 的项目管理插件：维护一份本地和 SSH 项目目录清单，在侧边栏按分组和标签浏览，并在新窗口或当前窗口中打开。
+
+项目清单就是一个普通的 JSON 文件，改名、分组、打标签、删除都通过直接编辑该文件完成；侧边栏有一个按钮可以在 Winc 编辑器里打开它。
+
+设计与协议笔记：[docs/winc-project-manager-design.md](docs/winc-project-manager-design.md)。
+
+## 功能
+
+- **侧边栏项目视图**：按 `group` 分组，每行显示别名、SSH 主机和标签；与当前窗口打开的文件夹匹配的项目前有 `•` 标记。
+- **保存当前文件夹**：当前窗口打开的文件夹还不在清单里时，侧边栏显示 **＋ 保存当前文件夹为项目**，弹窗询问别名（默认取路径最后一段）。
+- **打开**：选中项目后显示详情卡片，提供 **新窗口打开** 和 **当前窗口打开**，都复用 Winc 自带的文件夹打开流程。
+- **快速切换**：按 `Ctrl+Alt+P` 或点击状态栏上的项目名，从可搜索的列表中选择项目。打开方式由设置项 *快速切换的打开方式* 控制（默认 `newWindow`，可改为 `currentWindow`）。
+- **编辑 projects.json / 刷新**：点击 **编辑 projects.json** 在编辑器中打开数据文件，改完保存后点击 **刷新** 重新加载。
+- **宽容解析**：可以省略别名、把标签写成逗号分隔的字符串、保留未知字段（写回时原样保留），也支持几种简写。JSON 语法或条目有误时，侧边栏会显示带序号（条目）的错误信息，修正前不会写入文件。
+
+## 数据文件
+
+| 系统    | 路径                                                          |
+| ------- | ------------------------------------------------------------- |
+| Windows | `%APPDATA%\winc-projects-manager\projects.json`               |
+| macOS   | `~/Library/Application Support/winc-projects-manager/projects.json` |
+| Linux   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json`（或 `~/.config/...`） |
+
+设置环境变量 `WINC_PROJECTS_DATA` 可以改用其他文件（开发调试用）。
+
+### 格式
+
+```json
+{
+  "version": 1,
+  "projects": [
+    {
+      "alias": "网关",
+      "group": "工作",
+      "tags": ["linux", "ssh"],
+      "remote": { "host": "me@build", "path": "/home/me/gateway" }
+    },
+    {
+      "alias": "本地项目",
+      "group": "工作",
+      "tags": ["c++"],
+      "path": "C:/work/demo"
+    },
+    {
+      "path": "C:/work/scratch"
+    }
+  ]
+}
+```
+
+- `path`：本地绝对路径（用正斜杠，或把反斜杠写成 `\\`）。本地项目必需。
+- `remote`：SSH 位置，可以写成 `{ "host": "user@host", "path": "/绝对/路径" }`，也可以写成主机名字符串 `"user@host"` 加顶层的 `path`（以 `/` 开头，不能含 `..`）。`path` 和 `remote` 只能二选一。
+- `alias`：可省略，默认取路径最后一段。
+- `group`：可省略；没有分组的项目归入「未分组」。分组按在文件中首次出现的顺序排列。
+- `tags`：可省略；可以写成字符串数组，也可以写成用 `,` 或 `，` 分隔的字符串。会自动去掉空白和重复项。
+- 项目和顶层的其他字段在插件写回文件时原样保留。
+- 顶层也可以直接是项目数组。同一位置的项目只保留第一条；本地路径比较时会统一斜杠，Windows 下忽略大小写。
+
+插件保存时会先写 `projects.json.tmp`，把旧文件备份为 `projects.json.bak`，再替换 `projects.json`。
+
+## 权限
+
+- `projects`：通过 `winc/openFolder` 打开文件夹，也允许打开来自其他 SSH 主机的项目。
+- `file`（scope `all`）：读写 `projects.json`，并在编辑器中打开它。
+
+## 设置
+
+- **快速切换的打开方式**（`defaultOpenMode`）：`newWindow`（默认）或 `currentWindow`。只影响快速切换；侧边栏的两个按钮始终明确指定打开方式。
+
+## 构建
+
+在仓库根目录（也就是插件目录）中执行：
+
+```sh
+cargo test
+cargo build --release
+mkdir -p .winc-bin
+cp target/release/winc-projects-manager .winc-bin/
+# Windows（PowerShell）：Copy-Item target\release\winc-projects-manager.exe .winc-bin\
+```
+
+然后在 Winc 中选择 **设置 → 插件 → 添加插件 → 加载开发插件**，选中本仓库目录。
+
+构建到 `.winc-bin` 后可以运行协议级冒烟测试：`python tools/mock_winc.py`。
+
+`winc plugin pack` 只会打包清单、语言文件、README/CHANGELOG/LICENSE 以及清单引用的文件，不会打包以点号开头的目录，所以 `.winc-bin/` 不在包里。作为开发插件直接加载目录即可使用；若要分发压缩包，需要通过 `main.binaries` 为各平台发布二进制。
+
+插件界面（侧边栏与弹窗）目前为中文。
+
+## 许可证
+
+MIT

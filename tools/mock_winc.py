@@ -1,0 +1,259 @@
+"""Mock Winc host to smoke-test winc-projects-manager over the plugin protocol."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EXE = str(
+    ROOT
+    / ".winc-bin"
+    / ("winc-projects-manager.exe" if sys.platform == "win32" else "winc-projects-manager")
+)
+
+
+class Proc:
+    def __init__(self, data_path):
+        env = dict(os.environ, WINC_PROJECTS_DATA=data_path)
+        self.p = subprocess.Popen(
+            [EXE],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+
+    def send(self, method, params):
+        body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params}).encode()
+        self.p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        self.p.stdin.flush()
+
+    def reply(self, rid, result):
+        body = json.dumps({"jsonrpc": "2.0", "id": rid, "result": result}).encode()
+        self.p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        self.p.stdin.flush()
+
+    def error(self, rid, code, message):
+        body = json.dumps(
+            {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
+        ).encode()
+        self.p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        self.p.stdin.flush()
+
+    def read(self):
+        length = None
+        while True:
+            line = self.p.stdout.readline()
+            if not line:
+                return None
+            line = line.strip()
+            if not line:
+                if length is not None:
+                    break
+                continue
+            name, _, value = line.partition(b":")
+            if name.lower() == b"content-length":
+                length = int(value)
+        return json.loads(self.p.stdout.read(length))
+
+    def expect_notify(self, method, pred=None):
+        msg = self.read()
+        assert msg is not None, f"eof while waiting for {method}"
+        assert msg.get("method") == method, f"expected {method}, got {msg}"
+        if pred is not None:
+            assert pred(msg.get("params", {})), f"unexpected {method} params: {msg}"
+        return msg.get("params", {})
+
+    def expect_request(self, method):
+        msg = self.read()
+        assert msg is not None, f"eof while waiting for request {method}"
+        assert msg.get("method") == method, f"expected request {method}, got {msg}"
+        assert "id" in msg, f"expected request id: {msg}"
+        return msg["id"], msg.get("params", {})
+
+
+def until_render(proc):
+    """Read messages until the next page render; return (nodes, other notifications)."""
+    seen = []
+    while True:
+        msg = proc.read()
+        assert msg is not None, f"eof before render; seen={seen}"
+        assert "id" not in msg, f"unexpected host request: {msg}"
+        if msg.get("method") == "winc/render":
+            assert msg["params"].get("page") == "projects"
+            return msg["params"]["nodes"], seen
+        seen.append(msg)
+
+
+def notes_by_method(seen, method):
+    return [m.get("params", {}) for m in seen if m.get("method") == method]
+
+
+def find(node_id, nodes):
+    for node in nodes:
+        if node.get("id") == node_id:
+            return node
+        for key in ("children", "items"):
+            found = find(node_id, node.get(key, []))
+            if found is not None:
+                return found
+    return None
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="wpm-mock-")
+    data = os.path.join(tmp, "projects.json")
+    proc = Proc(data)
+
+    # 1. initialize with a folder that is not saved yet
+    proc.send(
+        "winc/initialize",
+        {
+            "protocol": 1,
+            "version": "0.4.0",
+            "capabilities": {},
+            "plugin": "zhengqiaowang.projects-manager",
+            "locale": "zh-CN",
+            "settings": {"defaultOpenMode": "newWindow"},
+            "workspace": {"path": "C:\\work\\demo", "remote": None},
+            "folders": [],
+            "window": 1,
+        },
+    )
+    status = proc.expect_notify("winc/setStatus")
+    assert status == {"id": "current", "text": None}, status
+
+    # 2. page opened -> header offers save button
+    proc.send("winc/pageOpened", {"page": "projects", "tab": 2})
+    nodes = proc.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
+    assert find("save_current", nodes) is not None, "save button missing"
+    assert find("tree.main", nodes) is None
+
+    # 3. click save -> showInput -> save -> render tree + status
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "save_current"})
+    rid, params = proc.expect_request("winc/showInput")
+    assert params["value"] == "demo", params
+    proc.reply(rid, {"value": "我的项目"})
+    nodes, seen = until_render(proc)
+    infos = notes_by_method(seen, "winc/notify")
+    assert any("已保存项目" in n["message"] for n in infos), infos
+    statuses = notes_by_method(seen, "winc/setStatus")
+    assert statuses and statuses[-1]["text"] == "项目：我的项目", statuses
+    tree = find("tree.main", nodes)
+    assert tree is not None
+    proj = tree["items"][0]["items"][0]
+    assert proj["text"] == "• 我的项目", proj
+    assert find("detail", nodes) is not None
+    with open(data, encoding="utf-8") as fh:
+        saved = json.load(fh)
+    assert saved["projects"][0]["alias"] == "我的项目"
+    assert saved["projects"][0]["path"] == "C:\\work\\demo"
+
+    # 4. click tree item -> change, then open in new window
+    pid = proj["id"]
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "tree.main", "item": pid})
+    until_render(proc)
+    proc.send("winc/change", {"page": "projects", "id": "tree.main", "property": "selected", "value": pid})
+    until_render(proc)
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "open_new"})
+    rid, params = proc.expect_request("winc/openFolder")
+    assert params == {"path": "C:\\work\\demo", "newWindow": True}, params
+    proc.reply(rid, {})
+
+    # 5. quick switch via action -> showPick -> openFolder (respect setting currentWindow)
+    proc.send("winc/settingsChanged", {"settings": {"defaultOpenMode": "currentWindow"}})
+    proc.send("winc/action", {"action": "quick-switch"})
+    rid, params = proc.expect_request("winc/showPick")
+    assert len(params["items"]) == 1 and params["items"][0]["label"] == "• 我的项目", params
+    proc.reply(rid, {"index": 0})
+    rid, params = proc.expect_request("winc/openFolder")
+    assert params == {"path": "C:\\work\\demo", "newWindow": False}, params
+    proc.reply(rid, {})
+
+    # 6. status bar click -> quick switch -> cancel
+    proc.send("winc/statusClicked", {"id": "current"})
+    rid, _ = proc.expect_request("winc/showPick")
+    proc.reply(rid, {"index": None})
+
+    # 7. edit data file (opens in editor as text)
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "edit_data"})
+    _, seen = until_render(proc)
+    opened = notes_by_method(seen, "winc/openFile")
+    assert opened and opened[0].get("path") == data and opened[0].get("view") == "text", seen
+
+    # 8. corrupt file + reload -> error state, file untouched, save refused
+    with open(data, "w", encoding="utf-8") as fh:
+        fh.write("{ broken")
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "reload"})
+    nodes, seen = until_render(proc)
+    assert find("tree.main", nodes) is None
+    text = json.dumps(nodes, ensure_ascii=False)
+    assert "projects.json 解析失败" in text, text
+    assert notes_by_method(seen, "winc/setStatus")[-1]["text"] is None
+    # 刷新后的错误提示在重绘之后发出。
+    failure = proc.expect_notify("winc/notify")
+    assert failure.get("level") == "error" and "解析失败" in failure["message"], failure
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "save_current"})
+    _, seen = until_render(proc)
+    errors = [n for n in notes_by_method(seen, "winc/notify") if n.get("level") == "error"]
+    assert errors and "无法保存" in errors[0]["message"], seen
+    with open(data, encoding="utf-8") as fh:
+        assert fh.read() == "{ broken"
+
+    # 9. fix file manually, reload -> tree restored
+    with open(data, "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "version": 1,
+                "projects": [
+                    {"alias": "远端", "group": "工作", "tags": "ssh, linux", "remote": {"host": "me@build", "path": "/srv/app"}},
+                    {"alias": "本地", "path": "C:/work/demo"},
+                ],
+            },
+            fh,
+            ensure_ascii=False,
+        )
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "reload"})
+    nodes, seen = until_render(proc)
+    tree = find("tree.main", nodes)
+    assert tree is not None
+    assert tree["items"][0]["text"] == "工作", tree["items"][0]
+    assert tree["items"][0]["items"][0]["icon"] == "icons/project-remote.svg"
+    assert tree["items"][1]["text"] == "未分组"
+    assert tree["items"][1]["items"][0]["text"] == "• 本地"
+    note = proc.expect_notify("winc/notify")
+    assert note["message"] == "已重新加载 projects.json", note
+
+    # 10. remote open request, host error mapped to a readable message
+    remote_id = tree["items"][0]["items"][0]["id"]
+    proc.send("winc/change", {"page": "projects", "id": "tree.main", "property": "selected", "value": remote_id})
+    until_render(proc)
+    proc.send("winc/click", {"page": "projects", "tab": 2, "id": "open_current"})
+    rid, params = proc.expect_request("winc/openFolder")
+    assert params == {"remote": {"host": "me@build", "path": "/srv/app"}, "newWindow": False}, params
+    proc.error(rid, -32006, "host unavailable")
+    _, seen = until_render(proc)
+    errors = [n for n in notes_by_method(seen, "winc/notify") if n.get("level") == "error"]
+    assert errors and "SSH" in errors[0]["message"], seen
+
+    # 11. workspaceChanged to remote folder marks the current project
+    proc.send("winc/workspaceChanged", {"path": None, "remote": {"host": "me@build", "path": "/srv/app"}})
+    nodes, seen = until_render(proc)
+    statuses = notes_by_method(seen, "winc/setStatus")
+    assert statuses and statuses[-1]["text"] == "项目：远端", statuses
+    tree = find("tree.main", nodes)
+    assert tree["items"][0]["items"][0]["text"] == "• 远端"
+
+    # 12. exit
+    proc.send("winc/exit", {})
+    proc.p.wait(timeout=5)
+    err = proc.p.stderr.read().decode(errors="replace")
+    print("stderr:", err.strip() or "(empty)")
+    print("smoke test passed")
+
+
+if __name__ == "__main__":
+    main()

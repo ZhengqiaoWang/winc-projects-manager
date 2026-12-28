@@ -1,0 +1,9 @@
+{
+  "plugin.name": "winc-projects-manager",
+  "plugin.description": "Save local and SSH project folders, browse them by group and tag, and open them quickly in a new or the current window.",
+  "page.projects.title": "Projects",
+  "setting.defaultOpenMode.title": "Open mode of Quick Switch",
+  "setting.defaultOpenMode.description": "Whether a project picked from the shortcut or the status bar opens in a new window or in the current window. The two open buttons in the sidebar are not affected.",
+  "setting.defaultOpenMode.newWindow": "New window",
+  "setting.defaultOpenMode.currentWindow": "Current window"
+}

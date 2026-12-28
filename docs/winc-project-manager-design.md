@@ -1,0 +1,190 @@
+# winc-projects-manager 设计方案（v0.3，已实现）
+
+> 仓库根目录即插件目录：`git@github.com:ZhengqiaoWang/winc-projects-manager.git`。
+
+> 插件 id：`zhengqiaowang.projects-manager`
+> 页面 id：`projects`（侧边栏）；主进程动作：`main:zhengqiaowang.projects-manager.quick-switch`
+> 状态：MVP 已实现并通过单元测试、`winc plugin check` 与协议级 mock 测试；待实机加载验证。
+> 实现代码：`winc-projects-manager/`；设计变更记录见文末。
+
+## 1. 产品边界
+
+1. **只添加当前打开的文件夹**（本地或 SSH），不提供手动输入路径或目录选择器。
+2. **项目的改名、分组、标签、排序、删除都通过直接编辑 `projects.json` 完成**。侧边栏只提供「编辑 projects.json」「刷新」两个按钮，不实现任何编辑类表单。
+3. 打开项目复用 Winc 的 `winc/openFolder`（新窗口 / 当前窗口由 Winc 处理未保存修改、终端与进程重启）。
+4. 数据是纯本地 JSON 文件，不上传、不联网。
+
+## 2. 功能清单
+
+| 编号 | 功能 | 实现 |
+| --- | --- | --- |
+| F1 | 保存当前文件夹为项目 | `winc/showInput` 询问别名（默认取路径末段）；按位置去重；先写 `.tmp`、备份 `.bak` 再替换 |
+| F2 | 侧边栏项目树 | `tree` 节点按 `group` 分组，组内按文件顺序；当前项目前加 `• `；行内 `detail` 显示 SSH 主机与标签；图标 `icons/project.svg` / `icons/project-remote.svg` |
+| F3 | 选中详情卡 | 选中项目后显示别名、位置、分组、标签，以及 `新窗口打开`、`当前窗口打开` 两个按钮 |
+| F4 | 快速切换 | `Ctrl+Alt+P` 或点击状态栏当前项目 → `winc/showPick`（可过滤）→ 按设置 `defaultOpenMode` 打开 |
+| F5 | 编辑数据文件 | `编辑 projects.json` 按钮：必要时创建空数据文件，再用 `winc/openFile {view:"text"}` 在编辑器中打开 |
+| F6 | 刷新 | `刷新` 按钮：重新读取文件，更新选中/状态栏/页面并提示成功或失败 |
+| F7 | 状态栏当前项目 | `winc/setStatus {id:"current", text:"项目：<别名>", tooltip:<位置>, align:"left"}`；点击触发快速切换 |
+| F8 | 错误展示 | 解析失败时隐藏树与保存按钮，页面显示带序号的错误信息；修正前不写文件、不打开项目 |
+
+明确不做：侧边栏筛选框、管理标签页、批量操作、缺失路径检测、多窗口实时同步（手动刷新即可）、每项目单独默认打开方式、导入 VS Code Project Manager、macOS/Linux 二进制发布。
+
+## 3. 数据文件
+
+### 3.1 位置
+
+| 系统 | 路径 |
+| --- | --- |
+| Windows | `%APPDATA%\winc-projects-manager\projects.json` |
+| macOS | `~/Library/Application Support/winc-projects-manager/projects.json` |
+| Linux | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json`（否则 `~/.config/...`） |
+
+环境变量 `WINC_PROJECTS_DATA` 可覆盖完整路径（开发与测试用）。
+
+### 3.2 格式
+
+```json
+{
+  "version": 1,
+  "projects": [
+    {
+      "alias": "网关",
+      "group": "工作",
+      "tags": ["linux", "ssh"],
+      "remote": { "host": "me@build", "path": "/home/me/gateway" }
+    },
+    { "alias": "本地项目", "group": "工作", "tags": "c++, 客户端", "path": "C:/work/demo" },
+    { "path": "C:/work/scratch" }
+  ]
+}
+```
+
+宽容解析规则（`model.rs`）：
+
+- 顶层可以是 `{version?, projects}` 或直接项目数组；`version` 大于 1 报错。
+- `alias` 可省略，默认取路径最后一段（根目录等回退到主机名/原路径）。
+- `group` 可省略或 `null`；空白串视为未分组。
+- `tags` 可为字符串数组，或用 `,`/`，` 分隔的字符串；自动 trim、去重。
+- `remote` 可为 `{host, path}`，也可写成主机名字符串加顶层 `path`；`remote.path` 必须以 `/` 开头且不含 `..`。
+- 本地 `path` 必须是绝对路径（`Path::is_absolute`）。
+- 位置比较键：本地归一化（`\`→`/`、去尾 `/`、Windows 忽略大小写）；SSH 区分大小写。同位置只保留第一条。
+- 未知字段（项目级与顶层）在 `extra` 中保留，写回时原样输出。
+
+写入：`projects.json.tmp` → 若目标存在复制为 `projects.json.bak` → `rename` 替换。解析失败时绝不写回。
+
+### 3.3 稳定 ID
+
+- 项目项：`p:<fnv1a64(location.key())>`；分组项：`g:<fnv1a64(group)>`，未分组为 `g:_none`。
+- 与数组顺序无关，用户编辑文件后选中项仍能对上。
+
+## 4. 协议要点（按 Winc 源码核对）
+
+| 方向 | 方法 | 用途 |
+| --- | --- | --- |
+| Winc→插件 | `winc/initialize` | `settings`（按设置 key 映射）、`workspace`（`{path, remote}` 或 null） |
+| Winc→插件 | `winc/settingsChanged` | `{settings}`，更新 `defaultOpenMode` |
+| Winc→插件 | `winc/workspaceChanged` | 参数本身即 `{path, remote}` 或 null |
+| Winc→插件 | `winc/pageOpened` / `winc/pageClosed` | `{page, tab}` |
+| Winc→插件 | `winc/change` | tree 选中：`{page, id:"tree.main", property:"selected", value:"<item id>"}`；展开：`property:"expanded"` |
+| Winc→插件 | `winc/click` | tree 点击：`{id:"tree.main", item}`；按钮：`{id}` |
+| Winc→插件 | `winc/action` | `{action:"quick-switch", context}` |
+| Winc→插件 | `winc/statusClicked` | `{id:"current"}` |
+| 插件→Winc | `winc/render` / `winc/notify` / `winc/setStatus` / `winc/openFile` | 通知（无 id） |
+| 插件→Winc（请求） | `winc/showInput` / `winc/showPick` / `winc/openFolder` | 同步等待回复 |
+| 插件→Winc（请求，宿主不处理） | `winc/getProjects` 等 | MVP 不调用 |
+
+交互与权限（源码 `code/process.rs`、`code/asks.rs`、`code/folders.rs`）：
+
+- 需要「用户交互后 5 秒窗口」的调用：`showInput`、`showPick`、`openFolder`、`openFile`。按钮点击、树选中、`action`、状态栏点击会授予；`showPick`/`showInput` 在用户确认时会重新授予，因此选完立即 `openFolder` 合法。
+- `openFolder` 属请求：先应答（成功 `result: null`），再打开；错误码：`-32006` 主机不可用、`-32007` 不是文件夹、`-32010` 无权（换工作区需要文件权限 `all`，列出的项目或 `projects` 权限覆盖远端主机）。
+- `openFile` 是通知，在 5 秒窗口内发出；在编辑器打开本地文件需要 `file` 权限 `all`（数据文件在用户配置目录，不在工作区内）。
+- 树的 `selected`/`expanded` 只在插件给出值与上次不同时采用；1 秒内回报的选中值不会把用户的选择弹回；重复 `expanded:true` 不会覆盖用户手动折叠。
+- tree 图标支持 `winc:folder` 与相对插件目录的 SVG 路径。
+
+## 5. 清单与权限（`plugin.json`）
+
+- `type: "code"`，`manifestVersion: 1`，`winc: ">=0.4.0"`，`license: "MIT"`，`categories: ["tools"]`。
+- `main.command`：Windows/macOS/Linux 均指向 `${plugin:dir}/.winc-bin/winc-projects-manager(.exe)`。
+- `main.files`：`icons/project.svg`、`icons/project-remote.svg`（树项图标只在代码中引用，需显式列出才会被 `winc plugin pack` 打包）。
+- 打包注意：`winc plugin pack` 不打包以点号开头的目录，`.winc-bin/` 不进压缩包；开发插件直接从目录加载可用，分发时需通过 `main.binaries` 发布各平台二进制。
+- `permissions`：
+  - `projects`：`openFolder` 打开任意曾打开过的位置（含其他 SSH 主机）；
+  - `{kind:"file", scope:"all"}`：读写配置目录中的 `projects.json` 并在编辑器打开，同时允许打开工作区外的本地文件夹；
+  - `{kind:"process", command:"${plugin:dir}/.winc-bin/winc-projects-manager(.exe)"}`：分别声明两个平台文件名，只授权启动插件自带二进制（`winc plugin check` 要求）。
+- `contributes.settings`：`defaultOpenMode`，`choice`，选项 `newWindow`/`currentWindow`，默认 `newWindow`。
+- `contributes.pages`：`projects`，`where: "sidebar"`，`icon: "icons/projects.svg"`。
+- `contributes.keybindings`：`ctrl+alt+p` → `main:zhengqiaowang.projects-manager.quick-switch`（动作名只能用小写字母、数字、`-`、`_`）。
+
+## 6. 代码结构
+
+```
+winc-projects-manager/            # 仓库根目录
+  plugin.json
+  .gitignore
+  locales/{zh-CN,en-US}.json
+  icons/{projects,project,project-remote}.svg
+  README.md  README.zh-CN.md  LICENSE  CHANGELOG.md
+  .winc-bin/winc-projects-manager.exe   # 构建产物，不提交，加载开发插件时使用
+  src/
+    main.rs   # 事件循环、状态、各流程（保存/打开/编辑/刷新/快速切换/状态栏）
+    model.rs  # Location/Project/Doc、宽容解析、分组、稳定 ID、序列化（含单测）
+    store.rs  # 数据路径、读取、原子写入+备份、ensure_exists（含单测）
+    rpc.rs    # Content-Length 分帧、通知、同步请求、通知排队
+    ui.rs     # 侧边栏节点构造：顶栏/错误态/空态/树/详情卡（含单测）
+  tools/mock_winc.py  # 协议级 mock 宿主冒烟测试（相对脚本定位 .winc-bin）
+  docs/winc-project-manager-design.md  # 本文档
+```
+
+## 7. 关键流程
+
+### 7.1 保存当前文件夹
+
+1. 点击 `save_current`（仅当当前文件夹未保存时显示）。
+2. 重新读取文件；有错误或无 workspace 则提示并返回。
+3. 位置已存在 → 选中该项并提示「项目已存在：别名」。
+4. `showInput` 获取别名；取消返回；空串用默认别名。
+5. 弹窗后重新读取文件（避免覆盖其他窗口/手工修改），再次去重。
+6. 追加项目并保存；失败回滚内存；成功选中、提示、更新状态栏、重绘。
+
+### 7.2 打开项目
+
+- 选中项为项目时显示详情卡；`open_new`/`open_current` 分别传 `newWindow: true/false`。
+- 本地：`{"path": "...", "newWindow": bool}`；远端：`{"remote": {"host","path"}, "newWindow": bool}`。
+- 错误码映射为可读中文提示。
+
+### 7.3 快速切换
+
+- `action:"quick-switch"` 或 `statusClicked:"current"` → 重新读取 → 按侧边栏显示顺序（分组优先、未分组最后）构造 `showPick`：
+  - `label`：当前项目加 `• ` 前缀，截断 200 字符；
+  - `detail`：`分组 · 标签 · 位置`，截断 200 字符；
+  - `selected`：当前项目序号（若存在）；
+  - 项目超过 1000 个拒绝（`showPick` 上限）。
+- 返回 `index` 时按 `defaultOpenMode` 打开；`null` 表示取消。
+
+### 7.4 编辑与刷新
+
+- 编辑：重新读取（即错误态也允许打开供修正）→ `ensure_exists` → `winc/openFile {path, view:"text"}`。
+- 刷新：重新读取 → 清理失效选中 → 更新状态栏 → 若页面打开则重绘 → 通知成功/失败。
+
+## 8. 验证
+
+- `cargo test`：25 个单元测试（解析、错误定位、去重、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点各状态、设置与 workspace 解析、错误码映射）。
+- `cargo clippy --all-targets -- -D warnings`：0 警告。
+- `winc.exe plugin check winc-projects-manager`：0 errors, 0 warnings。
+- `python tools/mock_winc.py`：覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目，全部通过。
+- 尚待实机验证：真实 Winc 0.4.0 中加载开发插件、显示样式与交互手感、SSH 主机实际连接打开。
+
+## 9. 后续可做
+
+- 实机加载后视需要调整文案与间距；为 macOS/Linux 提供构建产物与 `main.binaries`。
+- 若需要，可加 `contributes.menus`（编辑器菜单快速切换入口）或窗口内文件变化监听自动刷新。
+- 发布：GitHub Action 构建、`winc plugin pack`、注册表 PR。
+
+## 10. 相对 v0.2 的变更
+
+- 插件 id 由 `zhengqiaowang.projects_manager` 改为 `zhengqiaowang.projects-manager`。
+- 删除侧边栏的改名/分组/标签/删除功能（以及对应的 `showInput`/`showPick` 编辑流程与两段式删除按钮）。
+- 新增「编辑 projects.json」与「刷新」按钮；错误态允许直接打开数据文件修正。
+- 数据目录由 `%APPDATA%\winc\plugin-data\...` 改为 `%APPDATA%\winc-projects-manager\projects.json`（Winc 源码无 `plugin-data` 约定）。
+- 动作名 `switch`/`switch` 统一为 `quick-switch`（本地标识只允许小写、数字、`-`、`_`）。
+- 权限补充文件 `all` 与两个窄范围 `process` 声明。

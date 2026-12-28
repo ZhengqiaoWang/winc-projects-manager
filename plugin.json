@@ -1,0 +1,58 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "code",
+  "license": "MIT",
+  "id": "zhengqiaowang.projects-manager",
+  "name": "%plugin.name%",
+  "version": "0.1.0",
+  "winc": ">=0.4.0",
+  "description": "%plugin.description%",
+  "categories": ["tools"],
+  "platforms": ["windows", "macos", "linux"],
+  "permissions": [
+    "projects",
+    { "kind": "file", "scope": "all" },
+    { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-projects-manager.exe" },
+    { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-projects-manager" }
+  ],
+  "main": {
+    "command": {
+      "windows": "${plugin:dir}/.winc-bin/winc-projects-manager.exe",
+      "macos": "${plugin:dir}/.winc-bin/winc-projects-manager",
+      "linux": "${plugin:dir}/.winc-bin/winc-projects-manager"
+    },
+    "platforms": ["windows", "macos", "linux"],
+    "files": ["icons/project.svg", "icons/project-remote.svg"]
+  },
+  "contributes": {
+    "settings": [
+      {
+        "key": "defaultOpenMode",
+        "title": "%setting.defaultOpenMode.title%",
+        "description": "%setting.defaultOpenMode.description%",
+        "type": "choice",
+        "options": ["newWindow", "currentWindow"],
+        "optionLabels": [
+          "%setting.defaultOpenMode.newWindow%",
+          "%setting.defaultOpenMode.currentWindow%"
+        ],
+        "default": "newWindow"
+      }
+    ],
+    "pages": [
+      {
+        "id": "projects",
+        "title": "%page.projects.title%",
+        "where": "sidebar",
+        "icon": "icons/projects.svg"
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+p",
+        "command": "main:zhengqiaowang.projects-manager.quick-switch"
+      }
+    ]
+  }
+}
