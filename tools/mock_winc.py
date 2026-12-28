@@ -15,6 +15,15 @@ EXE = str(
     / ("winc-projects-manager.exe" if sys.platform == "win32" else "winc-projects-manager")
 )
 
+if sys.platform == "win32":
+    INITIAL_WORKSPACE = "C:\\work\\demo"
+    LOCAL_PATH = "C:/work/demo"
+    NEW_WORKSPACE = "C:/work/new"
+else:
+    INITIAL_WORKSPACE = "/work/demo"
+    LOCAL_PATH = "/work/demo"
+    NEW_WORKSPACE = "/work/new"
+
 
 class Proc:
     def __init__(self, data_path):
@@ -119,7 +128,7 @@ def main():
             "plugin": "zhengqiaowang.winc-projects-manager",
             "locale": "zh-CN",
             "settings": {"defaultOpenMode": "newWindow"},
-            "workspace": {"path": "C:\\work\\demo", "remote": None},
+            "workspace": {"path": INITIAL_WORKSPACE, "remote": None},
             "folders": [],
             "window": 1,
         },
@@ -151,7 +160,7 @@ def main():
     with open(data, encoding="utf-8") as fh:
         saved = json.load(fh)
     assert saved["projects"][0]["alias"] == "我的项目"
-    assert saved["projects"][0]["path"] == "C:\\work\\demo"
+    assert saved["projects"][0]["path"] == INITIAL_WORKSPACE
 
     # 4. click tree item -> change, then open in new window
     pid = proj["id"]
@@ -161,7 +170,7 @@ def main():
     until_render(proc)
     proc.send("winc/click", {"page": "projects", "tab": 2, "id": "open_new"})
     rid, params = proc.expect_request("winc/openFolder")
-    assert params == {"path": "C:\\work\\demo", "newWindow": True}, params
+    assert params == {"path": INITIAL_WORKSPACE, "newWindow": True}, params
     proc.reply(rid, {})
 
     # 5. quick switch via action -> showPick -> openFolder (respect setting currentWindow)
@@ -171,7 +180,7 @@ def main():
     assert len(params["items"]) == 1 and params["items"][0]["label"] == "• 我的项目", params
     proc.reply(rid, {"index": 0})
     rid, params = proc.expect_request("winc/openFolder")
-    assert params == {"path": "C:\\work\\demo", "newWindow": False}, params
+    assert params == {"path": INITIAL_WORKSPACE, "newWindow": False}, params
     proc.reply(rid, {})
 
     # 6. status bar click -> quick switch -> cancel
@@ -211,7 +220,7 @@ def main():
                 "version": 1,
                 "projects": [
                     {"alias": "远端", "group": "工作", "tags": "ssh, linux", "remote": {"host": "me@build", "path": "/srv/app"}},
-                    {"alias": "本地", "path": "C:/work/demo"},
+                    {"alias": "本地", "path": LOCAL_PATH},
                 ],
             },
             fh,
@@ -265,7 +274,7 @@ def main():
             "plugin": "zhengqiaowang.winc-projects-manager",
             "locale": "en-US",
             "settings": {"defaultOpenMode": "newWindow"},
-            "workspace": {"path": "C:/work/demo", "remote": None},
+            "workspace": {"path": LOCAL_PATH, "remote": None},
             "folders": [],
             "window": 1,
         },
@@ -285,7 +294,7 @@ def main():
     en.send("winc/change", {"page": "projects", "id": "tree.main", "property": "selected", "value": local_id})
     nodes, _ = until_render(en)
     detail = json.dumps(find("detail", nodes), ensure_ascii=False)
-    assert "Location: C:/work/demo" in detail, detail
+    assert f"Location: {LOCAL_PATH}" in detail, detail
     assert "Group: Ungrouped · Tags: None" in detail, detail
     assert "Open in New Window" in detail and "Open in Current Window" in detail, detail
 
@@ -296,10 +305,10 @@ def main():
     assert params["items"][0]["label"] == "远端", params
     assert params["items"][0]["detail"] == "工作 · ssh, linux · me@build:/srv/app", params
     assert params["items"][1]["label"] == "• 本地", params
-    assert params["items"][1]["detail"] == "Ungrouped · C:/work/demo", params
+    assert params["items"][1]["detail"] == f"Ungrouped · {LOCAL_PATH}", params
     en.reply(rid, {"index": None})
 
-    en.send("winc/workspaceChanged", {"path": "C:/work/new", "remote": None})
+    en.send("winc/workspaceChanged", {"path": NEW_WORKSPACE, "remote": None})
     nodes, seen = until_render(en)
     assert notes_by_method(seen, "winc/setStatus")[-1]["text"] is None
     assert find("save_current", nodes) is not None

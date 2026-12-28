@@ -19,14 +19,11 @@ from pathlib import Path
 REPO = "ZhengqiaoWang/winc-projects-manager"
 PLUGIN = "winc-projects-manager"
 TARGETS = [
-    "macos-arm64",
-    "macos-x64",
     "linux-arm64",
     "linux-x64",
-    "windows-arm64",
     "windows-x64",
 ]
-PLATFORMS = {"macos", "linux", "windows"}
+PLATFORMS = {"linux", "windows"}
 MAX_ASSET_BYTES = 256 * 1024 * 1024
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "plugins" / PLUGIN / "plugin.json"

@@ -543,6 +543,8 @@ impl Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support;
+    use serde_json::to_string;
 
     fn parse(text: &str) -> Result<Doc, String> {
         Doc::parse(text, Lang::Zh)
@@ -550,15 +552,16 @@ mod tests {
 
     #[test]
     fn parses_minimal_and_fills_defaults() {
-        let doc = parse(
-            r#"{
+        let doc = parse(&format!(
+            r#"{{
                 "projects": [
-                    { "path": "C:/Users/me/src/demo" },
-                    { "alias": "网关", "group": " 工作 ", "tags": "linux, ssh，linux", "remote": "me@build", "path": "/home/me/gateway" },
-                    { "alias": "服务", "tags": ["c++", "c++", " 客户端 "], "remote": { "host": "me@build", "path": "/srv/app" }, "note": "保留我" }
+                    {{ "path": {} }},
+                    {{ "alias": "网关", "group": " 工作 ", "tags": "linux, ssh，linux", "remote": "me@build", "path": "/home/me/gateway" }},
+                    {{ "alias": "服务", "tags": ["c++", "c++", " 客户端 "], "remote": {{ "host": "me@build", "path": "/srv/app" }}, "note": "保留我" }}
                 ]
-            }"#,
-        )
+            }}"#,
+            test_support::local_path_json("Users/me/src/demo")
+        ))
         .expect("parse");
 
         assert_eq!(doc.projects.len(), 3);
@@ -570,7 +573,7 @@ mod tests {
         assert_eq!(
             first.location,
             Location::Local {
-                path: "C:/Users/me/src/demo".to_string()
+                path: test_support::local_path("Users/me/src/demo")
             }
         );
 
@@ -614,13 +617,18 @@ mod tests {
 
     #[test]
     fn dedupes_by_location_and_keeps_first() {
-        let doc = parse(
-            r#"{"projects":[
-                {"alias":"a","path":"C:\\Work\\Proj\\"},
-                {"alias":"b","path":"C:/Work/Proj"},
-                {"alias":"c","path":"C:/Work/Other"}
-            ]}"#,
-        )
+        let first =
+            test_support::native_slashes(&format!("{}Work/Proj/", test_support::LOCAL_ROOT));
+        let doc = parse(&format!(
+            r#"{{"projects":[
+                {{"alias":"a","path":{}}},
+                {{"alias":"b","path":{}}},
+                {{"alias":"c","path":{}}}
+            ]}}"#,
+            to_string(&first).expect("serialize"),
+            test_support::local_path_json("Work/Proj"),
+            test_support::local_path_json("Work/Other"),
+        ))
         .expect("parse");
         let aliases: Vec<&str> = doc.projects.iter().map(|p| p.alias.as_str()).collect();
         assert_eq!(aliases, vec!["a", "c"]);
@@ -628,16 +636,17 @@ mod tests {
 
     #[test]
     fn round_trips_and_preserves_extra_fields() {
-        let doc = parse(
-            r#"{
+        let doc = parse(&format!(
+            r#"{{
                 "version": 1,
                 "owner": "me",
                 "projects": [
-                    {"alias":"本地","group":"工作","tags":["c++"],"path":"C:/a/b","custom":1},
-                    {"alias":"远端","remote":{"host":"me@build","path":"/srv/app"}}
+                    {{"alias":"本地","group":"工作","tags":["c++"],"path":{},"custom":1}},
+                    {{"alias":"远端","remote":{{"host":"me@build","path":"/srv/app"}}}}
                 ]
-            }"#,
-        )
+            }}"#,
+            test_support::local_path_json("a/b")
+        ))
         .expect("parse");
         let json = doc.to_json();
         let again = parse(&json).expect("reparse");
@@ -652,22 +661,32 @@ mod tests {
 
     #[test]
     fn strip_bom_and_accept_top_level_array() {
-        let doc = parse("\u{feff}[{\"path\":\"C:/demo\"}]").expect("parse");
+        let doc = parse(&format!(
+            "\u{feff}[{{\"path\":{}}}]",
+            test_support::local_path_json("demo")
+        ))
+        .expect("parse");
         assert_eq!(doc.projects.len(), 1);
     }
 
     #[test]
     fn groups_keep_first_appearance_and_put_ungrouped_last() {
-        let doc = parse(
-            r#"{"projects":[
-                {"alias":"u1","path":"C:/u1"},
-                {"alias":"b1","group":"B","path":"C:/b1"},
-                {"alias":"a1","group":"A","path":"C:/a1"},
-                {"alias":"b2","group":"B","path":"C:/b2"},
-                {"alias":"u2","path":"C:/u2"},
-                {"alias":"a2","group":"A","path":"C:/a2"}
-            ]}"#,
-        )
+        let doc = parse(&format!(
+            r#"{{"projects":[
+                {{"alias":"u1","path":{}}},
+                {{"alias":"b1","group":"B","path":{}}},
+                {{"alias":"a1","group":"A","path":{}}},
+                {{"alias":"b2","group":"B","path":{}}},
+                {{"alias":"u2","path":{}}},
+                {{"alias":"a2","group":"A","path":{}}}
+            ]}}"#,
+            test_support::local_path_json("u1"),
+            test_support::local_path_json("b1"),
+            test_support::local_path_json("a1"),
+            test_support::local_path_json("b2"),
+            test_support::local_path_json("u2"),
+            test_support::local_path_json("a2"),
+        ))
         .expect("parse");
         let groups = group_projects(&doc.projects);
         let names: Vec<Option<&str>> = groups.iter().map(|g| g.name.as_deref()).collect();
@@ -686,7 +705,7 @@ mod tests {
             group: None,
             tags: vec![],
             location: Location::Local {
-                path: "C:/Work/Proj".into(),
+                path: test_support::local_path("Work/Proj"),
             },
             extra: Map::new(),
         };
@@ -695,7 +714,10 @@ mod tests {
             group: Some("x".into()),
             tags: vec!["t".into()],
             location: Location::Local {
-                path: "C:\\Work\\Proj\\".into(),
+                path: test_support::native_slashes(&format!(
+                    "{}Work/Proj/",
+                    test_support::LOCAL_ROOT
+                )),
             },
             extra: Map::new(),
         };

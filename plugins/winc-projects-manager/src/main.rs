@@ -4,6 +4,8 @@ mod i18n;
 mod model;
 mod rpc;
 mod store;
+#[cfg(test)]
+mod test_support;
 mod ui;
 
 use crate::i18n::{tr, Lang};
@@ -654,12 +656,11 @@ mod tests {
 
     #[test]
     fn parses_local_remote_and_null_workspace() {
+        let local = test_support::local_path("work/demo");
         assert_eq!(parse_workspace(&Value::Null), None);
         assert_eq!(
-            parse_workspace(&json!({"path": "C:/work/demo", "remote": null})),
-            Some(Location::Local {
-                path: "C:/work/demo".to_string()
-            })
+            parse_workspace(&json!({"path": local, "remote": null})),
+            Some(Location::Local { path: local })
         );
         assert_eq!(
             parse_workspace(

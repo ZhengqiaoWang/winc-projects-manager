@@ -303,16 +303,20 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
 mod tests {
     use super::*;
     use crate::model::Doc;
+    use crate::test_support;
     use serde_json::Map;
 
     fn fixture() -> Doc {
         Doc::parse(
-            r#"{
+            &format!(
+                r#"{{
                 "projects": [
-                    {"alias": "本地项目", "group": "工作", "tags": ["c++", "客户端"], "path": "C:/work/local"},
-                    {"alias": "远端项目", "remote": {"host": "me@build", "path": "/srv/remote"}}
+                    {{"alias": "本地项目", "group": "工作", "tags": ["c++", "客户端"], "path": {}}},
+                    {{"alias": "远端项目", "remote": {{"host": "me@build", "path": "/srv/remote"}}}}
                 ]
-            }"#,
+            }}"#,
+                test_support::local_path_json("work/local")
+            ),
             Lang::Zh,
         )
         .expect("parse")
@@ -341,7 +345,7 @@ mod tests {
     fn renders_header_tree_and_empty_detail() {
         let doc = fixture();
         let workspace = Location::Local {
-            path: "C:/work/local".into(),
+            path: test_support::local_path("work/local"),
         };
         let nodes = build_nodes(&View {
             projects: &doc.projects,
@@ -372,7 +376,7 @@ mod tests {
     fn save_button_when_workspace_not_saved() {
         let doc = fixture();
         let workspace = Location::Local {
-            path: "C:/work/other".into(),
+            path: test_support::local_path("work/other"),
         };
         let nodes = build_nodes(&View {
             projects: &doc.projects,
@@ -414,7 +418,7 @@ mod tests {
         let json = serde_json::to_string(detail).unwrap();
         assert!(json.contains("本地项目"));
         assert!(json.contains("分组：工作 · 标签：c++、客户端"));
-        assert!(json.contains("C:/work/local"));
+        assert!(json.contains(&test_support::local_path("work/local")));
         assert!(json.contains(BTN_OPEN_NEW));
         assert!(json.contains(BTN_OPEN_CURRENT));
         let tree = find_node(&nodes, TREE_ID).unwrap();
@@ -468,7 +472,7 @@ mod tests {
     fn error_state_hides_tree_and_save_button() {
         let doc = fixture();
         let workspace = Location::Local {
-            path: "C:/work/other".into(),
+            path: test_support::local_path("work/other"),
         };
         let nodes = build_nodes(&View {
             projects: &doc.projects,
@@ -509,12 +513,12 @@ mod tests {
             group: None,
             tags: vec![],
             location: Location::Local {
-                path: "C:/x".into(),
+                path: test_support::local_path("x"),
             },
             extra: Map::new(),
         };
         assert!(switch_detail(&project, Lang::Zh).contains("未分组"));
-        assert!(switch_detail(&project, Lang::Zh).contains("C:/x"));
+        assert!(switch_detail(&project, Lang::Zh).contains(&test_support::local_path("x")));
     }
 
     #[test]
@@ -525,7 +529,7 @@ mod tests {
         let nodes = build_nodes(&View {
             projects: &doc.projects,
             workspace: Some(&Location::Local {
-                path: "C:/work/other".into(),
+                path: test_support::local_path("work/other"),
             }),
             selected: Some(&id),
             error: None,
@@ -538,7 +542,13 @@ mod tests {
         assert!(json.contains("Ungrouped"), "{json}");
         assert!(json.contains("Open in New Window"), "{json}");
         assert!(json.contains("Open in Current Window"), "{json}");
-        assert!(json.contains("Location: C:/work/local"), "{json}");
+        assert!(
+            json.contains(&format!(
+                "Location: {}",
+                test_support::local_path("work/local")
+            )),
+            "{json}"
+        );
         assert!(json.contains("Group: 工作 · Tags: c++"), "{json}");
         assert!(json.contains("Edit projects.json directly"), "{json}");
         assert!(!json.contains("未分组"), "{json}");

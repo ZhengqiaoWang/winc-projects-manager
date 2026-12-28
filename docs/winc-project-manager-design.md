@@ -27,7 +27,7 @@
 | F7 | 状态栏当前项目 | `winc/setStatus {id:"current", text:"项目：<别名>", tooltip:<位置>, align:"left"}`；点击触发快速切换 |
 | F8 | 错误展示 | 解析失败时隐藏树与保存按钮，页面显示带序号的错误信息；修正前不写文件、不打开项目 |
 
-明确不做：侧边栏筛选框、管理标签页、批量操作、缺失路径检测、多窗口实时同步（手动刷新即可）、每项目单独默认打开方式、导入 VS Code Project Manager、macOS/Linux 二进制发布。
+明确不做：侧边栏筛选框、管理标签页、批量操作、缺失路径检测、多窗口实时同步（手动刷新即可）、每项目单独默认打开方式、导入 VS Code Project Manager、macOS 与 Windows arm64 支持。
 
 ## 3. 数据文件
 
@@ -36,7 +36,6 @@
 | 系统 | 路径 |
 | --- | --- |
 | Windows | `%APPDATA%\winc-projects-manager\projects.json` |
-| macOS | `~/Library/Application Support/winc-projects-manager/projects.json` |
 | Linux | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json`（否则 `~/.config/...`） |
 
 环境变量 `WINC_PROJECTS_DATA` 可覆盖完整路径（开发与测试用）。
@@ -104,10 +103,10 @@
 ## 5. 清单与权限（`plugin.json`）
 
 - `type: "code"`，`manifestVersion: 1`，`winc: ">=0.4.0"`，`license: "MIT"`，`categories: ["tools"]`。
-- `main.command`：Windows/macOS/Linux 均指向 `${plugin:dir}/.winc-bin/winc-projects-manager(.exe)`。
+- `main.command`：Windows/Linux 均指向 `${plugin:dir}/.winc-bin/winc-projects-manager(.exe)`。
 - `main.files`：`icons/project.svg`、`icons/project-remote.svg`（树项图标只在代码中引用，需显式列出才会被 `winc plugin pack` 打包）。
 - 打包注意：`winc plugin pack` 不打包以点号开头的目录，`.winc-bin/` 不进压缩包；开发插件直接从目录加载可用，分发时需通过 `main.binaries` 发布各平台二进制。
-- `main.binaries`（Registry 代码插件要求）：按 `main.platforms`（windows/macos/linux）×（arm64/x64）列出 6 个压缩包，URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。当前清单在首次发布前不含 `main.binaries`；打 tag 由 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `python3 -I scripts/binaries.py <tag>` 写入真实的 `url`/`sha256`/`size` 并提交。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
+- `main.binaries`（Registry 代码插件要求）：按 `main.platforms` 与目标架构列出 `windows-x64`、`linux-x64`、`linux-arm64` 共 3 个压缩包，URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。当前清单在首次发布前不含 `main.binaries`；打 tag 由 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `python3 -I scripts/binaries.py <tag>` 写入真实的 `url`/`sha256`/`size` 并提交。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
 - `permissions`：
   - `projects`：`openFolder` 打开任意曾打开过的位置（含其他 SSH 主机）；
   - `{kind:"file", scope:"all"}`：读写配置目录中的 `projects.json` 并在编辑器打开，同时允许打开工作区外的本地文件夹；
@@ -124,7 +123,7 @@ winc-projects-manager/                  # 仓库根目录
   README.md  README.zh-CN.md            # 仓库说明（结构、构建、发布、注册）
   LICENSE                               # 仓库许可证（MIT）
   .gitignore                            # /target/、plugins/winc-projects-manager/.winc-bin/
-  .github/workflows/native.yml          # 检查、6 平台构建、GitHub Release
+  .github/workflows/native.yml          # 检查、3 平台构建、GitHub Release
   scripts/binaries.py                   # 发布后从 Release 附件写入 main.binaries
   tools/mock_winc.py                    # 协议级 mock 宿主冒烟测试（定位插件 .winc-bin）
   docs/winc-project-manager-design.md   # 本文档
@@ -187,7 +186,7 @@ winc-projects-manager/                  # 仓库根目录
 ## 9. 后续可做
 
 - 实机加载后视需要调整文案与间距；若需要，可加 `contributes.menus`（编辑器菜单快速切换入口）或窗口内文件变化监听自动刷新。
-- 首次发布：提交代码后打 `v0.1.0` 标签（或手动运行 Native 工作流）生成 Release 与 6 个平台压缩包，执行 `python3 -I scripts/binaries.py v0.1.0` 写入 `main.binaries` 并提交，再向 winc-registry 提交 `plugins/zhengqiaowang.winc-projects-manager.toml`（`path = "plugins/winc-projects-manager"`）并附上工作流运行记录。
+- 首次发布：提交代码后打 `v0.1.0` 标签（或手动运行 Native 工作流）生成 Release 与 3 个平台压缩包，执行 `python3 -I scripts/binaries.py v0.1.0` 写入 `main.binaries` 并提交，再向 winc-registry 提交 `plugins/zhengqiaowang.winc-projects-manager.toml`（`path = "plugins/winc-projects-manager"`）并附上工作流运行记录。
 
 ## 10. 界面语言（中文 / 英文）
 
@@ -217,5 +216,5 @@ v0.5（按 winc-registry 插件规范调整结构）：
 
 - 仓库改为规范布局：插件文件全部位于 `plugins/winc-projects-manager/`（清单、README、LICENSE、CHANGELOG、源码、locales、icons），`source.path` 即该目录；根目录新增仓库 README（中英文）、Cargo 工作区、`.github/workflows/native.yml`、`scripts/binaries.py`。
 - 插件 README 增加「程序处理的数据」说明（读取、保存与不向其他服务发送数据），并拆分为英文默认 `README.md` 与中文 `README.zh-CN.md`；根 README 说明仓库结构、构建、发布与注册步骤。
-- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 macOS/Linux/Windows 的 arm64 与 x64 六个压缩包并创建 GitHub Release；`scripts/binaries.py <tag>` 校验六个附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
+- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 Windows x64、Linux x64 与 Linux arm64 三个压缩包并创建 GitHub Release；`scripts/binaries.py <tag>` 校验三个附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
 - 插件清单的 `id` 保持 `zhengqiaowang.winc-projects-manager`（两段以上、带发布者前缀，符合 Registry 规则）。

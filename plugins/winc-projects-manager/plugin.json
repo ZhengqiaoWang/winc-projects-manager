@@ -9,7 +9,7 @@
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "categories": ["tools"],
-  "platforms": ["windows", "macos", "linux"],
+  "platforms": ["windows", "linux"],
   "permissions": [
     "projects",
     { "kind": "file", "scope": "all" },
@@ -19,10 +19,9 @@
   "main": {
     "command": {
       "windows": "${plugin:dir}/.winc-bin/winc-projects-manager.exe",
-      "macos": "${plugin:dir}/.winc-bin/winc-projects-manager",
       "linux": "${plugin:dir}/.winc-bin/winc-projects-manager"
     },
-    "platforms": ["windows", "macos", "linux"],
+    "platforms": ["windows", "linux"],
     "files": ["icons/project.svg", "icons/project-remote.svg"]
   },
   "contributes": {

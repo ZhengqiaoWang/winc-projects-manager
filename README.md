@@ -93,7 +93,7 @@ builds them from this source and publishes a GitHub Release.
    push to `main`.
 2. Tag the commit and push the tag (`git tag v0.1.0 && git push origin v0.1.0`), or run the **Native**
    workflow manually with the tag as input. The workflow runs checks, builds
-   `winc-projects-manager-<os>-<arch>.zip` for macOS, Linux and Windows on arm64 and x64, and creates
+   `winc-projects-manager-<os>-<arch>.zip` for Windows x64, Linux x64 and Linux arm64, and creates
    the GitHub Release with those archives.
 3. With the GitHub CLI authenticated, write the archive URLs, sizes and SHA-256 digests into the
    manifest:
@@ -105,7 +105,7 @@ builds them from this source and publishes a GitHub Release.
    ```
 
    The script reads the release assets and rewrites only `main.binaries`; it writes nothing if any of
-   the six archives is missing.
+   the three archives is missing.
 4. Register the plugin in [winc-registry](https://github.com/DEEIX-AI/winc-registry) by adding
    `plugins/zhengqiaowang.winc-projects-manager.toml` with `repository = "ZhengqiaoWang/winc-projects-manager"`,
    `path = "plugins/winc-projects-manager"`, the version, the latest commit SHA and author credits,

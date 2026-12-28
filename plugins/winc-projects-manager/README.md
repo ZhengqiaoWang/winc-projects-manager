@@ -14,7 +14,7 @@ when Winc is in Chinese, English otherwise.
 ## Requirements
 
 - Winc 0.4.0 or newer with v1 plugin support.
-- A prebuilt program for your platform (macOS, Linux or Windows on arm64 or x64), which Winc
+- A prebuilt program for your platform (Windows x64, Linux x64 or Linux arm64), which Winc
   downloads from this repository's GitHub Release when it installs the plugin.
 - No other programs are required. Building from source needs Rust; see the
   [repository README](https://github.com/ZhengqiaoWang/winc-projects-manager#readme).
@@ -43,7 +43,6 @@ when Winc is in Chinese, English otherwise.
 | System  | Path                                                                |
 | ------- | ------------------------------------------------------------------- |
 | Windows | `%APPDATA%\winc-projects-manager\projects.json`                     |
-| macOS   | `~/Library/Application Support/winc-projects-manager/projects.json` |
 | Linux   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json` (or `~/.config/...`) |
 
 Set the environment variable `WINC_PROJECTS_DATA` to use another file (useful for development).

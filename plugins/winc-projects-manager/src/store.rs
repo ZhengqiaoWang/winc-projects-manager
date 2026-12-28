@@ -21,8 +21,6 @@ fn data_dir() -> PathBuf {
         env::var_os("APPDATA").map(PathBuf::from).or_else(|| {
             env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("AppData/Roaming"))
         })
-    } else if cfg!(target_os = "macos") {
-        env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
     } else {
         env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
@@ -125,6 +123,7 @@ mod tests {
     use super::*;
     use crate::i18n::Lang;
     use crate::model::{Location, Project};
+    use crate::test_support;
     use serde_json::Map;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -156,7 +155,7 @@ mod tests {
                 group: Some("工作".into()),
                 tags: vec!["c++".into()],
                 location: Location::Local {
-                    path: "C:/Users/me/demo".into(),
+                    path: test_support::local_path("Users/me/demo"),
                 },
                 extra: Map::new(),
             }],

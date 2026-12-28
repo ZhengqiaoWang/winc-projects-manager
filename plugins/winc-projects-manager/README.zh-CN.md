@@ -11,7 +11,7 @@
 ## 环境要求
 
 - Winc 0.4.0 及以上，支持 v1 插件布局。
-- 适用于当前平台的预编译程序（macOS、Linux、Windows 的 arm64 与 x64）；通过 Registry 安装时由 Winc 从本仓库的 GitHub Release 下载。
+- 适用于当前平台的预编译程序（Windows x64、Linux x64 与 Linux arm64）；通过 Registry 安装时由 Winc 从本仓库的 GitHub Release 下载。
 - 不依赖其他外部程序。从源码构建需要 Rust，见[仓库根目录的 README](https://github.com/ZhengqiaoWang/winc-projects-manager/blob/main/README.zh-CN.md)。
 
 ## 功能
@@ -28,7 +28,6 @@
 | 系统    | 路径                                                          |
 | ------- | ------------------------------------------------------------- |
 | Windows | `%APPDATA%\winc-projects-manager\projects.json`               |
-| macOS   | `~/Library/Application Support/winc-projects-manager/projects.json` |
 | Linux   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json`（或 `~/.config/...`） |
 
 设置环境变量 `WINC_PROJECTS_DATA` 可以改用其他文件（开发调试用）。
