@@ -1,5 +1,6 @@
 //! 侧边栏页面的节点构造（纯函数，便于测试）。
 
+use crate::i18n::{tr, Lang};
 use crate::model::{group_item_id, group_projects, project_item_id, Location, Project};
 use serde_json::{json, Value};
 
@@ -18,6 +19,7 @@ pub struct View<'a> {
     pub workspace: Option<&'a Location>,
     pub selected: Option<&'a str>,
     pub error: Option<&'a str>,
+    pub lang: Lang,
 }
 
 pub fn clip_chars(text: &str, max: usize) -> String {
@@ -40,13 +42,13 @@ pub fn current_project<'a>(
 }
 
 /// 快速切换列表里一项的说明：分组 · 标签 · 位置。
-pub fn switch_detail(project: &Project) -> String {
+pub fn switch_detail(project: &Project, lang: Lang) -> String {
     let mut parts: Vec<String> = Vec::new();
     parts.push(
         project
             .group
             .clone()
-            .unwrap_or_else(|| "未分组".to_string()),
+            .unwrap_or_else(|| lang.pick("未分组", "Ungrouped").to_string()),
     );
     if !project.tags.is_empty() {
         parts.push(project.tags.join(", "));
@@ -100,6 +102,7 @@ fn selection_exists(view: &View<'_>, selected: &str) -> bool {
 }
 
 pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
+    let lang = view.lang;
     let current = current_project(view.projects, view.workspace);
     let current_key = current.map(|project| project.location.key());
     let mut nodes: Vec<Value> = Vec::new();
@@ -110,17 +113,28 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         match (view.workspace, current) {
             (None, _) => header.push(json!({
                 "type": "text",
-                "text": "当前窗口没有打开文件夹",
+                "text": lang.pick(
+                    "当前窗口没有打开文件夹",
+                    "No folder is open in this window"
+                ),
                 "muted": true
             })),
             (Some(_), Some(project)) => header.push(json!({
                 "type": "text",
-                "text": format!("当前：{}", project.alias)
+                "text": tr!(
+                    lang,
+                    "当前：{alias}",
+                    "Current: {alias}",
+                    alias = project.alias
+                )
             })),
             (Some(_), None) => header.push(json!({
                 "type": "button",
                 "id": BTN_SAVE,
-                "text": "＋ 保存当前文件夹为项目",
+                "text": lang.pick(
+                    "＋ 保存当前文件夹为项目",
+                    "+ Save Current Folder as Project"
+                ),
                 "primary": true
             })),
         }
@@ -130,8 +144,18 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         "direction": "row",
         "gap": 6,
         "children": [
-            {"type": "button", "id": BTN_EDIT, "text": "编辑 projects.json", "subtle": true},
-            {"type": "button", "id": BTN_RELOAD, "text": "刷新", "subtle": true}
+            {
+                "type": "button",
+                "id": BTN_EDIT,
+                "text": lang.pick("编辑 projects.json", "Edit projects.json"),
+                "subtle": true
+            },
+            {
+                "type": "button",
+                "id": BTN_RELOAD,
+                "text": lang.pick("刷新", "Refresh"),
+                "subtle": true
+            }
         ]
     }));
     nodes.push(json!({"type": "box", "id": "header", "gap": 6, "children": header}));
@@ -140,14 +164,20 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         nodes.push(json!({"type": "separator"}));
         nodes.push(json!({
             "type": "text",
-            "text": "projects.json 解析失败",
+            "text": lang.pick(
+                "projects.json 解析失败",
+                "Failed to parse projects.json"
+            ),
             "tone": "error"
         }));
         nodes.push(json!({"type": "text", "text": error}));
         nodes.push(json!({
             "type": "text",
             "muted": true,
-            "text": "修正文件后点击上方「刷新」。修正前不会写入数据，也不能打开项目。"
+            "text": lang.pick(
+                "修正文件后点击上方「刷新」。修正前不会写入数据，也不能打开项目。",
+                "Fix the file and click Refresh above. Until then nothing is written and no project can be opened."
+            )
         }));
         return nodes;
     }
@@ -156,7 +186,10 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         nodes.push(json!({
             "type": "text",
             "muted": true,
-            "text": "还没有保存的项目。打开一个文件夹后，点击上方「保存当前文件夹为项目」；也可以直接编辑 projects.json。"
+            "text": lang.pick(
+                "还没有保存的项目。打开一个文件夹后，点击上方「保存当前文件夹为项目」；也可以直接编辑 projects.json。",
+                "No saved projects yet. Open a folder and click Save Current Folder as Project above, or edit projects.json directly."
+            )
         }));
     } else {
         let groups = group_projects(view.projects);
@@ -173,7 +206,10 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                     .collect();
                 json!({
                     "id": group_item_id(group.name.as_deref()),
-                    "text": group.name.clone().unwrap_or_else(|| "未分组".to_string()),
+                    "text": group
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| lang.pick("未分组", "Ungrouped").to_string()),
                     "detail": group.projects.len().to_string(),
                     "icon": "winc:folder",
                     "expanded": true,
@@ -198,12 +234,15 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
             let group = project
                 .group
                 .clone()
-                .unwrap_or_else(|| "未分组".to_string());
+                .unwrap_or_else(|| lang.pick("未分组", "Ungrouped").to_string());
             let tags = if project.tags.is_empty() {
-                "无".to_string()
-            } else {
+                lang.pick("无", "None").to_string()
+            } else if lang == Lang::Zh {
                 project.tags.join("、")
+            } else {
+                project.tags.join(", ")
             };
+            let location = project.location.display();
             nodes.push(json!({
                 "type": "box",
                 "id": "detail",
@@ -211,16 +250,45 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                 "gap": 6,
                 "children": [
                     {"type": "text", "text": project.alias},
-                    {"type": "text", "text": format!("位置：{}", project.location.display()), "muted": true},
-                    {"type": "text", "text": format!("分组：{group} · 标签：{tags}")},
-                    {"type": "text", "text": "别名、分组和标签可在 projects.json 中直接修改。", "muted": true},
+                    {
+                        "type": "text",
+                        "text": tr!(lang, "位置：{location}", "Location: {location}", location = location),
+                        "muted": true
+                    },
+                    {
+                        "type": "text",
+                        "text": tr!(
+                            lang,
+                            "分组：{group} · 标签：{tags}",
+                            "Group: {group} · Tags: {tags}",
+                            group = group,
+                            tags = tags
+                        )
+                    },
+                    {
+                        "type": "text",
+                        "text": lang.pick(
+                            "别名、分组和标签可在 projects.json 中直接修改。",
+                            "Edit projects.json directly to change the alias, group and tags."
+                        ),
+                        "muted": true
+                    },
                     {
                         "type": "box",
                         "direction": "row",
                         "gap": 6,
                         "children": [
-                            {"type": "button", "id": BTN_OPEN_NEW, "text": "新窗口打开", "primary": true},
-                            {"type": "button", "id": BTN_OPEN_CURRENT, "text": "当前窗口打开"}
+                            {
+                                "type": "button",
+                                "id": BTN_OPEN_NEW,
+                                "text": lang.pick("新窗口打开", "Open in New Window"),
+                                "primary": true
+                            },
+                            {
+                                "type": "button",
+                                "id": BTN_OPEN_CURRENT,
+                                "text": lang.pick("当前窗口打开", "Open in Current Window")
+                            }
                         ]
                     }
                 ]
@@ -245,6 +313,7 @@ mod tests {
                     {"alias": "远端项目", "remote": {"host": "me@build", "path": "/srv/remote"}}
                 ]
             }"#,
+            Lang::Zh,
         )
         .expect("parse")
     }
@@ -279,6 +348,7 @@ mod tests {
             workspace: Some(&workspace),
             selected: None,
             error: None,
+            lang: Lang::Zh,
         });
         let header = find_node(&nodes, "header").expect("header");
         let header_text = header["children"][0]["text"].as_str().unwrap();
@@ -309,6 +379,7 @@ mod tests {
             workspace: Some(&workspace),
             selected: None,
             error: None,
+            lang: Lang::Zh,
         });
         assert!(find_node(&nodes, BTN_SAVE).is_some());
     }
@@ -321,6 +392,7 @@ mod tests {
             workspace: None,
             selected: None,
             error: None,
+            lang: Lang::Zh,
         });
         let header = find_node(&nodes, "header").unwrap();
         assert_eq!(header["children"][0]["text"], "当前窗口没有打开文件夹");
@@ -336,6 +408,7 @@ mod tests {
             workspace: None,
             selected: Some(&id),
             error: None,
+            lang: Lang::Zh,
         });
         let detail = find_node(&nodes, "detail").expect("detail card");
         let json = serde_json::to_string(detail).unwrap();
@@ -357,6 +430,7 @@ mod tests {
             workspace: None,
             selected: Some(&group_id),
             error: None,
+            lang: Lang::Zh,
         });
         assert!(find_node(&nodes, "detail").is_none());
         assert_eq!(find_node(&nodes, TREE_ID).unwrap()["selected"], group_id);
@@ -370,6 +444,7 @@ mod tests {
             workspace: None,
             selected: Some("p:gone"),
             error: None,
+            lang: Lang::Zh,
         });
         let tree = find_node(&nodes, TREE_ID).unwrap();
         assert!(tree["selected"].is_null());
@@ -382,6 +457,7 @@ mod tests {
             workspace: None,
             selected: None,
             error: None,
+            lang: Lang::Zh,
         });
         assert!(find_node(&nodes, TREE_ID).is_none());
         let json = serde_json::to_string(&nodes).unwrap();
@@ -399,6 +475,7 @@ mod tests {
             workspace: Some(&workspace),
             selected: None,
             error: Some("JSON 语法错误：line 1"),
+            lang: Lang::Zh,
         });
         assert!(find_node(&nodes, TREE_ID).is_none());
         assert!(find_node(&nodes, BTN_SAVE).is_none());
@@ -417,6 +494,7 @@ mod tests {
             workspace: None,
             selected: None,
             error: None,
+            lang: Lang::Zh,
         });
         let json = serde_json::to_string(&nodes).unwrap();
         assert!(!json.contains("#"));
@@ -435,7 +513,69 @@ mod tests {
             },
             extra: Map::new(),
         };
-        assert!(switch_detail(&project).contains("未分组"));
-        assert!(switch_detail(&project).contains("C:/x"));
+        assert!(switch_detail(&project, Lang::Zh).contains("未分组"));
+        assert!(switch_detail(&project, Lang::Zh).contains("C:/x"));
+    }
+
+    #[test]
+    fn renders_english_when_locale_is_english() {
+        let doc = fixture();
+        let id = project_item_id(&doc.projects[0]);
+
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            workspace: Some(&Location::Local {
+                path: "C:/work/other".into(),
+            }),
+            selected: Some(&id),
+            error: None,
+            lang: Lang::En,
+        });
+        let json = serde_json::to_string(&nodes).unwrap();
+        assert!(json.contains("+ Save Current Folder as Project"), "{json}");
+        assert!(json.contains("Edit projects.json"), "{json}");
+        assert!(json.contains("Refresh"), "{json}");
+        assert!(json.contains("Ungrouped"), "{json}");
+        assert!(json.contains("Open in New Window"), "{json}");
+        assert!(json.contains("Open in Current Window"), "{json}");
+        assert!(json.contains("Location: C:/work/local"), "{json}");
+        assert!(json.contains("Group: 工作 · Tags: c++"), "{json}");
+        assert!(json.contains("Edit projects.json directly"), "{json}");
+        assert!(!json.contains("未分组"), "{json}");
+
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            workspace: None,
+            selected: None,
+            error: None,
+            lang: Lang::En,
+        });
+        let json = serde_json::to_string(&nodes).unwrap();
+        assert!(json.contains("No folder is open in this window"), "{json}");
+
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            workspace: None,
+            selected: None,
+            error: Some("broken"),
+            lang: Lang::En,
+        });
+        let json = serde_json::to_string(&nodes).unwrap();
+        assert!(json.contains("Failed to parse projects.json"), "{json}");
+        assert!(
+            json.contains("Fix the file and click Refresh above"),
+            "{json}"
+        );
+
+        let nodes = build_nodes(&View {
+            projects: &[],
+            workspace: None,
+            selected: None,
+            error: None,
+            lang: Lang::En,
+        });
+        let json = serde_json::to_string(&nodes).unwrap();
+        assert!(json.contains("No saved projects yet"), "{json}");
+        assert!(json.contains("Save Current Folder as Project"), "{json}");
     }
 }

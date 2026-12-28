@@ -1,5 +1,6 @@
 //! projects.json 的读取、原子写入与备份。
 
+use crate::i18n::{tr, Lang};
 use crate::model::Doc;
 use std::env;
 use std::fs;
@@ -32,31 +33,60 @@ fn data_dir() -> PathBuf {
 }
 
 /// 读取并解析数据文件。文件不存在时视为空列表。
-pub fn load(path: &Path) -> Result<Doc, String> {
+pub fn load(path: &Path, lang: Lang) -> Result<Doc, String> {
     match fs::read(path) {
         Ok(bytes) => {
-            let text = String::from_utf8(bytes)
-                .map_err(|_| "projects.json 不是有效的 UTF-8 文本".to_string())?;
-            Doc::parse(&text)
+            let text = String::from_utf8(bytes).map_err(|_| {
+                lang.pick(
+                    "projects.json 不是有效的 UTF-8 文本",
+                    "projects.json is not valid UTF-8 text",
+                )
+                .to_string()
+            })?;
+            Doc::parse(&text, lang)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Doc::default()),
-        Err(error) => Err(format!("无法读取 {}：{error}", path.display())),
+        Err(error) => Err(tr!(
+            lang,
+            "无法读取 {path}：{error}",
+            "Cannot read {path}: {error}",
+            path = path.display(),
+            error = error
+        )),
     }
 }
 
 /// 原子写入：先写临时文件，备份旧文件，再替换目标文件。
-pub fn save(path: &Path, doc: &Doc) -> Result<(), String> {
+pub fn save(path: &Path, doc: &Doc, lang: Lang) -> Result<(), String> {
     let dir = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
-        .ok_or_else(|| "数据文件路径无效".to_string())?;
-    fs::create_dir_all(dir).map_err(|error| format!("无法创建目录 {}：{error}", dir.display()))?;
+        .ok_or_else(|| {
+            lang.pick("数据文件路径无效", "invalid data file path")
+                .to_string()
+        })?;
+    fs::create_dir_all(dir).map_err(|error| {
+        tr!(
+            lang,
+            "无法创建目录 {dir}：{error}",
+            "Cannot create directory {dir}: {error}",
+            dir = dir.display(),
+            error = error
+        )
+    })?;
 
     let tmp = with_suffix(path, ".tmp");
     let backup = with_suffix(path, ".bak");
     let text = doc.to_json();
-    fs::write(&tmp, text.as_bytes())
-        .map_err(|error| format!("无法写入 {}：{error}", tmp.display()))?;
+    fs::write(&tmp, text.as_bytes()).map_err(|error| {
+        tr!(
+            lang,
+            "无法写入 {path}：{error}",
+            "Cannot write {path}: {error}",
+            path = tmp.display(),
+            error = error
+        )
+    })?;
 
     if path.exists() {
         // 备份失败不阻止保存。
@@ -64,17 +94,23 @@ pub fn save(path: &Path, doc: &Doc) -> Result<(), String> {
     }
     if let Err(error) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("无法保存 {}：{error}", path.display()));
+        return Err(tr!(
+            lang,
+            "无法保存 {path}：{error}",
+            "Cannot save {path}: {error}",
+            path = path.display(),
+            error = error
+        ));
     }
     Ok(())
 }
 
 /// 数据文件尚不存在时写入一个空的数据文件。
-pub fn ensure_exists(path: &Path) -> Result<(), String> {
+pub fn ensure_exists(path: &Path, lang: Lang) -> Result<(), String> {
     if path.exists() {
         return Ok(());
     }
-    save(path, &Doc::default())
+    save(path, &Doc::default(), lang)
 }
 
 /// 在文件名后追加后缀：`projects.json` → `projects.json.tmp`。
@@ -87,6 +123,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
     use crate::model::{Location, Project};
     use serde_json::Map;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -106,7 +143,7 @@ mod tests {
     #[test]
     fn missing_file_loads_empty() {
         let path = temp_file("missing");
-        let doc = load(&path).expect("load");
+        let doc = load(&path, Lang::Zh).expect("load");
         assert!(doc.projects.is_empty());
     }
 
@@ -125,15 +162,15 @@ mod tests {
             }],
             extra: Map::new(),
         };
-        save(&path, &doc).expect("save");
+        save(&path, &doc, Lang::Zh).expect("save");
         assert!(path.exists());
         assert!(!with_suffix(&path, ".tmp").exists());
-        assert_eq!(load(&path).expect("load"), doc);
+        assert_eq!(load(&path, Lang::Zh).expect("load"), doc);
 
         let changed = Doc::default();
-        save(&path, &changed).expect("save again");
+        save(&path, &changed, Lang::Zh).expect("save again");
         assert!(with_suffix(&path, ".bak").exists());
-        assert_eq!(load(&path).expect("load"), changed);
+        assert_eq!(load(&path, Lang::Zh).expect("load"), changed);
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
@@ -143,7 +180,7 @@ mod tests {
         let path = temp_file("corrupt");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "{ broken").unwrap();
-        let error = load(&path).unwrap_err();
+        let error = load(&path, Lang::Zh).unwrap_err();
         assert!(error.contains("JSON 语法错误"), "{error}");
         // 文件保持原样，供用户修正。
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ broken");
@@ -153,12 +190,23 @@ mod tests {
     #[test]
     fn ensure_exists_creates_empty_doc() {
         let path = temp_file("ensure");
-        ensure_exists(&path).expect("ensure");
-        let doc = load(&path).expect("load");
+        ensure_exists(&path, Lang::Zh).expect("ensure");
+        let doc = load(&path, Lang::Zh).expect("load");
         assert!(doc.projects.is_empty());
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"version\": 1"));
         assert!(text.contains("\"projects\": []"));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn error_language_follows_ui_language() {
+        let path = temp_file("corrupt-en");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{ broken").unwrap();
+        let error = load(&path, Lang::En).unwrap_err();
+        assert!(error.contains("JSON syntax error"), "{error}");
+        assert!(!error.contains("语法错误"), "{error}");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }

@@ -1,11 +1,11 @@
-# winc-projects-manager 设计方案（v0.3，已实现）
+# winc-projects-manager 设计方案（v0.4，已实现）
 
 > 仓库根目录即插件目录：`git@github.com:ZhengqiaoWang/winc-projects-manager.git`。
 
-> 插件 id：`zhengqiaowang.projects-manager`
-> 页面 id：`projects`（侧边栏）；主进程动作：`main:zhengqiaowang.projects-manager.quick-switch`
-> 状态：MVP 已实现并通过单元测试、`winc plugin check` 与协议级 mock 测试；待实机加载验证。
-> 实现代码：`winc-projects-manager/`；设计变更记录见文末。
+> 插件 id：`winc-projects-manager`
+> 页面 id：`projects`（侧边栏）；主进程动作：`main:winc-projects-manager.quick-switch`
+> 状态：已实现并通过单元测试、`winc plugin check`、协议级 mock 测试与实机加载验证。
+> 实现代码：本仓库根目录（即插件目录）；设计变更记录见文末。
 
 ## 1. 产品边界
 
@@ -113,7 +113,7 @@
   - `{kind:"process", command:"${plugin:dir}/.winc-bin/winc-projects-manager(.exe)"}`：分别声明两个平台文件名，只授权启动插件自带二进制（`winc plugin check` 要求）。
 - `contributes.settings`：`defaultOpenMode`，`choice`，选项 `newWindow`/`currentWindow`，默认 `newWindow`。
 - `contributes.pages`：`projects`，`where: "sidebar"`，`icon: "icons/projects.svg"`。
-- `contributes.keybindings`：`ctrl+alt+p` → `main:zhengqiaowang.projects-manager.quick-switch`（动作名只能用小写字母、数字、`-`、`_`）。
+- `contributes.keybindings`：`ctrl+alt+p` → `main:winc-projects-manager.quick-switch`（动作名只能用小写字母、数字、`-`、`_`）。
 
 ## 6. 代码结构
 
@@ -127,6 +127,7 @@ winc-projects-manager/            # 仓库根目录
   .winc-bin/winc-projects-manager.exe   # 构建产物，不提交，加载开发插件时使用
   src/
     main.rs   # 事件循环、状态、各流程（保存/打开/编辑/刷新/快速切换/状态栏）
+    i18n.rs   # Lang（按 locale 选中文/英文）、pick 与 tr! 本地化模板（含单测）
     model.rs  # Location/Project/Doc、宽容解析、分组、稳定 ID、序列化（含单测）
     store.rs  # 数据路径、读取、原子写入+备份、ensure_exists（含单测）
     rpc.rs    # Content-Length 分帧、通知、同步请求、通知排队
@@ -150,7 +151,7 @@ winc-projects-manager/            # 仓库根目录
 
 - 选中项为项目时显示详情卡；`open_new`/`open_current` 分别传 `newWindow: true/false`。
 - 本地：`{"path": "...", "newWindow": bool}`；远端：`{"remote": {"host","path"}, "newWindow": bool}`。
-- 错误码映射为可读中文提示。
+- 错误码映射为可读的中文或英文提示（随界面语言）。
 
 ### 7.3 快速切换
 
@@ -168,11 +169,11 @@ winc-projects-manager/            # 仓库根目录
 
 ## 8. 验证
 
-- `cargo test`：25 个单元测试（解析、错误定位、去重、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点各状态、设置与 workspace 解析、错误码映射）。
+- `cargo test`：30 个单元测试（解析、中英文错误定位、去重、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
 - `cargo clippy --all-targets -- -D warnings`：0 警告。
 - `winc.exe plugin check winc-projects-manager`：0 errors, 0 warnings。
-- `python tools/mock_winc.py`：覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目，全部通过。
-- 尚待实机验证：真实 Winc 0.4.0 中加载开发插件、显示样式与交互手感、SSH 主机实际连接打开。
+- `python tools/mock_winc.py`：中文场景覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目；英文场景（`locale: "en-US"`）覆盖状态栏 `Project: …`、顶栏 `Current: …`、`Edit projects.json`/`Refresh`、`Ungrouped`、详情卡 `Location:`/`Group: … · Tags:`/`Open in New Window`、`showPick` 的 `Open Project` 与说明、`Save Current Folder as Project` 保存流程、`Reloaded projects.json` 以及损坏文件的 `Failed to parse projects.json` + `JSON syntax error`，全部通过。
+- 实机加载验证：用户在 Winc 0.4.0 中加载开发插件，体验无问题（改名与中英文界面为之后调整）。
 
 ## 9. 后续可做
 
@@ -180,11 +181,26 @@ winc-projects-manager/            # 仓库根目录
 - 若需要，可加 `contributes.menus`（编辑器菜单快速切换入口）或窗口内文件变化监听自动刷新。
 - 发布：GitHub Action 构建、`winc plugin pack`、注册表 PR。
 
-## 10. 相对 v0.2 的变更
+## 10. 界面语言（中文 / 英文）
 
-- 插件 id 由 `zhengqiaowang.projects_manager` 改为 `zhengqiaowang.projects-manager`。
+- **清单文字**：`locales/zh-CN.json`、`locales/en-US.json` 提供 `plugin.name`、`plugin.description`、`page.projects.title`、设置项标题/说明/选项；Winc 按自己的界面语言解析 `%key%`。
+- **运行时文字**：`winc/initialize` 的 `locale` 决定 `Lang`（`zh*` → `Zh`，其余 → `En`，缺省 `En`）。`i18n::Lang::pick(zh, en)` 选固定文字，`tr!` 宏并排写出两种格式模板（如 `tr!(lang, "保存失败：{error}", "Save failed: {error}", error = error)`）。
+- **覆盖范围**：侧边栏顶栏、按钮、空态/错误态提示、树的分组名（`未分组` / `Ungrouped`）、详情卡（位置、分组/标签、按钮）、`showInput`/`showPick` 标题与占位符、`winc/notify` 全部提示、状态栏（`项目：…` / `Project: …`）、打开错误码映射，以及 `model.rs`/`store.rs` 的解析与读写错误信息。
+- **限制**：Winc 没有单独的「语言变更」通知，运行中的插件进程只在新的 `winc/initialize` 时更新语言，因此切换语言后需让插件重新加载/重启 Winc 才生效（README 已说明）。
+- **README**：`README.md` 全英文、`README.zh-CN.md` 全中文，互不混用；插件界面与提示均为对应语言。
+
+## 11. 变更记录
+
+相对 v0.2：
+
+- 插件 id 由 `zhengqiaowang.projects_manager` 改为 `zhengqiaowang.projects-manager`；v0.4 再改为 `winc-projects-manager`（与显示名、仓库名一致），快捷键命令相应变为 `main:winc-projects-manager.quick-switch`。
 - 删除侧边栏的改名/分组/标签/删除功能（以及对应的 `showInput`/`showPick` 编辑流程与两段式删除按钮）。
 - 新增「编辑 projects.json」与「刷新」按钮；错误态允许直接打开数据文件修正。
 - 数据目录由 `%APPDATA%\winc\plugin-data\...` 改为 `%APPDATA%\winc-projects-manager\projects.json`（Winc 源码无 `plugin-data` 约定）。
 - 动作名 `switch`/`switch` 统一为 `quick-switch`（本地标识只允许小写、数字、`-`、`_`）。
 - 权限补充文件 `all` 与两个窄范围 `process` 声明。
+
+v0.4：
+
+- 插件显示名、id、仓库名统一为 `winc-projects-manager`。
+- 界面与错误信息支持中文/英文双语，跟随 Winc 界面语言；`locales` 清单文字双语，README 分英文版与中文版。

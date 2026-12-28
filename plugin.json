@@ -3,7 +3,7 @@
   "manifestVersion": 1,
   "type": "code",
   "license": "MIT",
-  "id": "zhengqiaowang.projects-manager",
+  "id": "winc-projects-manager",
   "name": "%plugin.name%",
   "version": "0.1.0",
   "winc": ">=0.4.0",
@@ -51,7 +51,7 @@
     "keybindings": [
       {
         "key": "ctrl+alt+p",
-        "command": "main:zhengqiaowang.projects-manager.quick-switch"
+        "command": "main:winc-projects-manager.quick-switch"
       }
     ]
   }

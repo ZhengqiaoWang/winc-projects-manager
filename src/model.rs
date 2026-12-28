@@ -3,6 +3,7 @@
 //! 为了便于用户直接编辑，解析时尽量宽容（缺省字段、tags 可写成字符串、
 //! remote 可写成主机字符串、未知字段原样保留），写回时输出规范格式。
 
+use crate::i18n::{tr, Lang};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -159,7 +160,7 @@ fn push_tag(out: &mut Vec<String>, raw: &str) {
     }
 }
 
-fn parse_tags(value: Option<&Value>, index: usize) -> Result<Vec<String>, String> {
+fn parse_tags(value: Option<&Value>, index: usize, lang: Lang) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     match value {
         None | Some(Value::Null) => {}
@@ -170,46 +171,72 @@ fn parse_tags(value: Option<&Value>, index: usize) -> Result<Vec<String>, String
         }
         Some(Value::Array(items)) => {
             for item in items {
-                let text = item
-                    .as_str()
-                    .ok_or_else(|| format!("第 {index} 个项目：tags 的每一项都必须是字符串"))?;
+                let text = item.as_str().ok_or_else(|| {
+                    tr!(
+                        lang,
+                        "第 {index} 个项目：tags 的每一项都必须是字符串",
+                        "Project {index}: every item in tags must be a string",
+                        index = index
+                    )
+                })?;
                 push_tag(&mut out, text);
             }
         }
         Some(_) => {
-            return Err(format!(
-                "第 {index} 个项目：tags 必须是字符串数组或逗号分隔的字符串"
+            return Err(tr!(
+                lang,
+                "第 {index} 个项目：tags 必须是字符串数组或逗号分隔的字符串",
+                "Project {index}: tags must be an array of strings or a comma-separated string",
+                index = index
             ))
         }
     }
     Ok(out)
 }
 
-fn validate_remote_path(path: &str) -> Result<(), String> {
+fn validate_remote_path(path: &str, lang: Lang) -> Result<(), String> {
     if path.is_empty() || path.len() > 4096 || path.contains('\0') {
-        return Err("remote.path 无效".to_string());
+        return Err(lang
+            .pick("remote.path 无效", "remote.path is invalid")
+            .to_string());
     }
     if !path.starts_with('/') {
-        return Err("remote.path 必须以 / 开头".to_string());
+        return Err(lang
+            .pick("remote.path 必须以 / 开头", "remote.path must start with /")
+            .to_string());
     }
     if path.split('/').any(|part| part == "..") {
-        return Err("remote.path 不能包含 ..".to_string());
+        return Err(lang
+            .pick("remote.path 不能包含 ..", "remote.path must not contain ..")
+            .to_string());
     }
     Ok(())
 }
 
-fn validate_local_path(path: &str) -> Result<(), String> {
+fn validate_local_path(path: &str, lang: Lang) -> Result<(), String> {
     if path.len() > 4096 || path.contains('\0') {
-        return Err("path 无效".to_string());
+        return Err(lang.pick("path 无效", "path is invalid").to_string());
     }
     if !Path::new(path).is_absolute() {
-        return Err("path 必须是绝对路径（SSH 位置请写 remote）".to_string());
+        return Err(lang
+            .pick(
+                "path 必须是绝对路径（SSH 位置请写 remote）",
+                "path must be an absolute path (use remote for SSH locations)",
+            )
+            .to_string());
     }
     Ok(())
 }
 
-fn parse_location(object: &Map<String, Value>, index: usize) -> Result<Location, String> {
-    let bad = |message: &str| format!("第 {index} 个项目：{message}");
+fn parse_location(
+    object: &Map<String, Value>,
+    index: usize,
+    lang: Lang,
+) -> Result<Location, String> {
+    let bad = |message: String| match lang {
+        Lang::Zh => format!("第 {index} 个项目：{message}"),
+        Lang::En => format!("Project {index}: {message}"),
+    };
     match object.get("remote") {
         None | Some(Value::Null) => {}
         Some(Value::Object(remote)) => {
@@ -218,13 +245,24 @@ fn parse_location(object: &Map<String, Value>, index: usize) -> Result<Location,
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|host| !host.is_empty() && !host.contains('\0'))
-                .ok_or_else(|| bad("remote.host 必须是非空字符串"))?;
+                .ok_or_else(|| {
+                    bad(lang
+                        .pick(
+                            "remote.host 必须是非空字符串",
+                            "remote.host must be a non-empty string",
+                        )
+                        .to_string())
+                })?;
             let path = remote
                 .get("path")
                 .and_then(Value::as_str)
                 .map(str::trim)
-                .ok_or_else(|| bad("remote.path 必须是字符串"))?;
-            validate_remote_path(path).map_err(|message| bad(&message))?;
+                .ok_or_else(|| {
+                    bad(lang
+                        .pick("remote.path 必须是字符串", "remote.path must be a string")
+                        .to_string())
+                })?;
+            validate_remote_path(path, lang).map_err(bad)?;
             return Ok(Location::Remote {
                 host: host.to_string(),
                 path: path.to_string(),
@@ -234,40 +272,71 @@ fn parse_location(object: &Map<String, Value>, index: usize) -> Result<Location,
             // 兼容 "remote": "me@build" 加顶层 "path" 的简写。
             let host = host.trim();
             if host.is_empty() || host.contains('\0') {
-                return Err(bad("remote 不能为空字符串"));
+                return Err(bad(lang
+                    .pick(
+                        "remote 不能为空字符串",
+                        "remote must not be an empty string",
+                    )
+                    .to_string()));
             }
             let path = object
                 .get("path")
                 .and_then(Value::as_str)
                 .map(str::trim)
-                .ok_or_else(|| bad("用 remote 指定 SSH 主机时还需要 path 字符串"))?;
-            validate_remote_path(path).map_err(|message| bad(&message))?;
+                .ok_or_else(|| {
+                    bad(lang
+                        .pick(
+                            "用 remote 指定 SSH 主机时还需要 path 字符串",
+                            "a remote host string also needs a path string",
+                        )
+                        .to_string())
+                })?;
+            validate_remote_path(path, lang).map_err(bad)?;
             return Ok(Location::Remote {
                 host: host.to_string(),
                 path: path.to_string(),
             });
         }
-        Some(_) => return Err(bad("remote 必须是 { host, path } 对象或主机名字符串")),
+        Some(_) => {
+            return Err(bad(lang
+                .pick(
+                    "remote 必须是 { host, path } 对象或主机名字符串",
+                    "remote must be a { host, path } object or a host string",
+                )
+                .to_string()))
+        }
     }
     let path = object
         .get("path")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|path| !path.is_empty())
-        .ok_or_else(|| bad("缺少 path（本地路径）或 remote（SSH 位置）"))?;
-    validate_local_path(path).map_err(|message| bad(&message))?;
+        .ok_or_else(|| {
+            bad(lang
+                .pick(
+                    "缺少 path（本地路径）或 remote（SSH 位置）",
+                    "missing path (local path) or remote (SSH location)",
+                )
+                .to_string())
+        })?;
+    validate_local_path(path, lang).map_err(bad)?;
     Ok(Location::Local {
         path: path.to_string(),
     })
 }
 
-fn parse_project(value: &Value, index: usize) -> Result<Project, String> {
-    let object = value
-        .as_object()
-        .ok_or_else(|| format!("第 {index} 个项目必须是对象"))?;
+fn parse_project(value: &Value, index: usize, lang: Lang) -> Result<Project, String> {
+    let object = value.as_object().ok_or_else(|| {
+        tr!(
+            lang,
+            "第 {index} 个项目必须是对象",
+            "Project {index} must be an object",
+            index = index
+        )
+    })?;
     let mut extra = object.clone();
 
-    let location = parse_location(object, index)?;
+    let location = parse_location(object, index, lang)?;
     extra.remove("path");
     extra.remove("remote");
 
@@ -281,7 +350,14 @@ fn parse_project(value: &Value, index: usize) -> Result<Project, String> {
                 Some(trimmed.to_string())
             }
         }
-        Some(_) => return Err(format!("第 {index} 个项目：alias 必须是字符串")),
+        Some(_) => {
+            return Err(tr!(
+                lang,
+                "第 {index} 个项目：alias 必须是字符串",
+                "Project {index}: alias must be a string",
+                index = index
+            ))
+        }
     };
     extra.remove("alias");
     let alias = alias.unwrap_or_else(|| location.default_alias());
@@ -296,11 +372,18 @@ fn parse_project(value: &Value, index: usize) -> Result<Project, String> {
                 Some(trimmed.to_string())
             }
         }
-        Some(_) => return Err(format!("第 {index} 个项目：group 必须是字符串或 null")),
+        Some(_) => {
+            return Err(tr!(
+                lang,
+                "第 {index} 个项目：group 必须是字符串或 null",
+                "Project {index}: group must be a string or null",
+                index = index
+            ))
+        }
     };
     extra.remove("group");
 
-    let tags = parse_tags(object.get("tags"), index)?;
+    let tags = parse_tags(object.get("tags"), index, lang)?;
     extra.remove("tags");
 
     Ok(Project {
@@ -312,11 +395,11 @@ fn parse_project(value: &Value, index: usize) -> Result<Project, String> {
     })
 }
 
-fn parse_projects(items: &[Value]) -> Result<Vec<Project>, String> {
+fn parse_projects(items: &[Value], lang: Lang) -> Result<Vec<Project>, String> {
     let mut projects = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for (index, item) in items.iter().enumerate() {
-        let project = parse_project(item, index + 1)?;
+        let project = parse_project(item, index + 1, lang)?;
         // 同一位置只保留第一条，避免手写重复。
         if seen.insert(project.location.key()) {
             projects.push(project);
@@ -326,13 +409,19 @@ fn parse_projects(items: &[Value]) -> Result<Vec<Project>, String> {
 }
 
 impl Doc {
-    pub fn parse(text: &str) -> Result<Doc, String> {
+    pub fn parse(text: &str, lang: Lang) -> Result<Doc, String> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let value: Value =
-            serde_json::from_str(text).map_err(|error| format!("JSON 语法错误：{error}"))?;
+        let value: Value = serde_json::from_str(text).map_err(|error| {
+            tr!(
+                lang,
+                "JSON 语法错误：{error}",
+                "JSON syntax error: {error}",
+                error = error
+            )
+        })?;
         match value {
             Value::Array(items) => {
-                let projects = parse_projects(&items)?;
+                let projects = parse_projects(&items, lang)?;
                 Ok(Doc {
                     projects,
                     extra: Map::new(),
@@ -344,27 +433,45 @@ impl Doc {
                     Some(Value::Number(number)) => number
                         .as_u64()
                         .and_then(|value| u32::try_from(value).ok())
-                        .ok_or_else(|| "version 必须是整数".to_string())?,
-                    Some(_) => return Err("version 必须是整数".to_string()),
+                        .ok_or_else(|| {
+                            lang.pick("version 必须是整数", "version must be an integer")
+                                .to_string()
+                        })?,
+                    Some(_) => {
+                        return Err(lang
+                            .pick("version 必须是整数", "version must be an integer")
+                            .to_string())
+                    }
                 };
                 if version > VERSION {
-                    return Err(format!(
-                        "不支持的 version {version}（当前插件只支持 version {VERSION}）"
+                    return Err(tr!(
+                        lang,
+                        "不支持的 version {version}（当前插件只支持 version {VERSION}）",
+                        "Unsupported version {version} (this plugin only supports version {VERSION})",
+                        version = version,
+                        VERSION = VERSION
                     ));
                 }
-                let projects_value = object
-                    .remove("projects")
-                    .ok_or_else(|| "缺少 projects 数组".to_string())?;
-                let items = projects_value
-                    .as_array()
-                    .ok_or_else(|| "projects 必须是数组".to_string())?;
-                let projects = parse_projects(items)?;
+                let projects_value = object.remove("projects").ok_or_else(|| {
+                    lang.pick("缺少 projects 数组", "missing projects array")
+                        .to_string()
+                })?;
+                let items = projects_value.as_array().ok_or_else(|| {
+                    lang.pick("projects 必须是数组", "projects must be an array")
+                        .to_string()
+                })?;
+                let projects = parse_projects(items, lang)?;
                 Ok(Doc {
                     projects,
                     extra: object,
                 })
             }
-            _ => Err("顶层必须是包含 version 和 projects 的对象".to_string()),
+            _ => Err(lang
+                .pick(
+                    "顶层必须是包含 version 和 projects 的对象",
+                    "the top level must be an object with version and projects",
+                )
+                .to_string()),
         }
     }
 
@@ -437,9 +544,13 @@ impl Doc {
 mod tests {
     use super::*;
 
+    fn parse(text: &str) -> Result<Doc, String> {
+        Doc::parse(text, Lang::Zh)
+    }
+
     #[test]
     fn parses_minimal_and_fills_defaults() {
-        let doc = Doc::parse(
+        let doc = parse(
             r#"{
                 "projects": [
                     { "path": "C:/Users/me/src/demo" },
@@ -484,26 +595,26 @@ mod tests {
 
     #[test]
     fn rejects_bad_entries_with_index() {
-        let error = Doc::parse(r#"{"projects":[{"path":"relative/dir"}]}"#).unwrap_err();
+        let error = parse(r#"{"projects":[{"path":"relative/dir"}]}"#).unwrap_err();
         assert!(error.contains("第 1 个项目"), "{error}");
         assert!(error.contains("绝对路径"), "{error}");
 
         let error =
-            Doc::parse(r#"{"projects":[{"remote":{"host":"h","path":"relative"}}]}"#).unwrap_err();
+            parse(r#"{"projects":[{"remote":{"host":"h","path":"relative"}}]}"#).unwrap_err();
         assert!(error.contains("第 1 个项目"), "{error}");
         assert!(error.contains("remote.path"), "{error}");
 
-        let error = Doc::parse(r#"{"version":2,"projects":[]}"#).unwrap_err();
+        let error = parse(r#"{"version":2,"projects":[]}"#).unwrap_err();
         assert!(error.contains("version"), "{error}");
-        let error = Doc::parse(r#"{"version":1}"#).unwrap_err();
+        let error = parse(r#"{"version":1}"#).unwrap_err();
         assert!(error.contains("projects"), "{error}");
-        let error = Doc::parse("{ not json").unwrap_err();
+        let error = parse("{ not json").unwrap_err();
         assert!(error.contains("JSON 语法错误"), "{error}");
     }
 
     #[test]
     fn dedupes_by_location_and_keeps_first() {
-        let doc = Doc::parse(
+        let doc = parse(
             r#"{"projects":[
                 {"alias":"a","path":"C:\\Work\\Proj\\"},
                 {"alias":"b","path":"C:/Work/Proj"},
@@ -517,7 +628,7 @@ mod tests {
 
     #[test]
     fn round_trips_and_preserves_extra_fields() {
-        let doc = Doc::parse(
+        let doc = parse(
             r#"{
                 "version": 1,
                 "owner": "me",
@@ -529,7 +640,7 @@ mod tests {
         )
         .expect("parse");
         let json = doc.to_json();
-        let again = Doc::parse(&json).expect("reparse");
+        let again = parse(&json).expect("reparse");
         assert_eq!(doc, again);
         assert!(json.contains("\"owner\": \"me\""));
         assert!(json.contains("\"custom\": 1"));
@@ -541,13 +652,13 @@ mod tests {
 
     #[test]
     fn strip_bom_and_accept_top_level_array() {
-        let doc = Doc::parse("\u{feff}[{\"path\":\"C:/demo\"}]").expect("parse");
+        let doc = parse("\u{feff}[{\"path\":\"C:/demo\"}]").expect("parse");
         assert_eq!(doc.projects.len(), 1);
     }
 
     #[test]
     fn groups_keep_first_appearance_and_put_ungrouped_last() {
-        let doc = Doc::parse(
+        let doc = parse(
             r#"{"projects":[
                 {"alias":"u1","path":"C:/u1"},
                 {"alias":"b1","group":"B","path":"C:/b1"},
@@ -591,6 +702,22 @@ mod tests {
         assert_eq!(project_item_id(&a), project_item_id(&b));
         assert_ne!(group_item_id(Some("a")), group_item_id(None));
         assert_ne!(group_item_id(Some("a")), project_item_id(&a));
+    }
+
+    #[test]
+    fn reports_errors_in_english() {
+        let error = Doc::parse(r#"{"projects":[{"path":"relative/dir"}]}"#, Lang::En).unwrap_err();
+        assert!(error.contains("Project 1"), "{error}");
+        assert!(error.contains("absolute path"), "{error}");
+
+        let error = Doc::parse("{ not json", Lang::En).unwrap_err();
+        assert!(error.contains("JSON syntax error"), "{error}");
+
+        let error = Doc::parse(r#"{"version":2,"projects":[]}"#, Lang::En).unwrap_err();
+        assert!(error.contains("Unsupported version 2"), "{error}");
+
+        let error = Doc::parse(r#"{"projects":{}}"#, Lang::En).unwrap_err();
+        assert!(error.contains("projects must be an array"), "{error}");
     }
 
     #[test]

@@ -115,7 +115,7 @@ def main():
             "protocol": 1,
             "version": "0.4.0",
             "capabilities": {},
-            "plugin": "zhengqiaowang.projects-manager",
+            "plugin": "winc-projects-manager",
             "locale": "zh-CN",
             "settings": {"defaultOpenMode": "newWindow"},
             "workspace": {"path": "C:\\work\\demo", "remote": None},
@@ -251,8 +251,110 @@ def main():
     proc.send("winc/exit", {})
     proc.p.wait(timeout=5)
     err = proc.p.stderr.read().decode(errors="replace")
-    print("stderr:", err.strip() or "(empty)")
-    print("smoke test passed")
+    assert err.strip() == "", err
+
+    # 13. English UI: everything follows the locale sent with winc/initialize
+    en = Proc(data)
+    en.send(
+        "winc/initialize",
+        {
+            "protocol": 1,
+            "version": "0.4.0",
+            "capabilities": {},
+            "plugin": "winc-projects-manager",
+            "locale": "en-US",
+            "settings": {"defaultOpenMode": "newWindow"},
+            "workspace": {"path": "C:/work/demo", "remote": None},
+            "folders": [],
+            "window": 1,
+        },
+    )
+    status = en.expect_notify("winc/setStatus")
+    assert status["text"] == "Project: 本地", status
+    en.send("winc/pageOpened", {"page": "projects", "tab": 2})
+    nodes = en.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
+    text = json.dumps(nodes, ensure_ascii=False)
+    assert "Current: 本地" in text, text
+    assert "Edit projects.json" in text and "Refresh" in text, text
+    tree = find("tree.main", nodes)
+    assert tree["items"][1]["text"] == "Ungrouped", tree["items"][1]
+    assert "未分组" not in text, text
+
+    local_id = tree["items"][1]["items"][0]["id"]
+    en.send("winc/change", {"page": "projects", "id": "tree.main", "property": "selected", "value": local_id})
+    nodes, _ = until_render(en)
+    detail = json.dumps(find("detail", nodes), ensure_ascii=False)
+    assert "Location: C:/work/demo" in detail, detail
+    assert "Group: Ungrouped · Tags: None" in detail, detail
+    assert "Open in New Window" in detail and "Open in Current Window" in detail, detail
+
+    en.send("winc/action", {"action": "quick-switch"})
+    rid, params = en.expect_request("winc/showPick")
+    assert params["title"] == "Open Project", params
+    assert params["placeholder"] == "Filter by name, group, tag or path", params
+    assert params["items"][0]["label"] == "远端", params
+    assert params["items"][0]["detail"] == "工作 · ssh, linux · me@build:/srv/app", params
+    assert params["items"][1]["label"] == "• 本地", params
+    assert params["items"][1]["detail"] == "Ungrouped · C:/work/demo", params
+    en.reply(rid, {"index": None})
+
+    en.send("winc/workspaceChanged", {"path": "C:/work/new", "remote": None})
+    nodes, seen = until_render(en)
+    assert notes_by_method(seen, "winc/setStatus")[-1]["text"] is None
+    assert find("save_current", nodes) is not None
+    en.send("winc/click", {"page": "projects", "tab": 2, "id": "save_current"})
+    rid, params = en.expect_request("winc/showInput")
+    assert params["title"] == "Save Current Folder as Project", params
+    assert params["placeholder"] == "Project alias", params
+    assert params["value"] == "new", params
+    en.reply(rid, {"value": "English Project"})
+    nodes, seen = until_render(en)
+    infos = [n["message"] for n in notes_by_method(seen, "winc/notify")]
+    assert "Saved project: English Project" in infos, infos
+    assert notes_by_method(seen, "winc/setStatus")[-1]["text"] == "Project: English Project"
+    tree = find("tree.main", nodes)
+    assert tree["items"][-1]["items"][-1]["text"] == "• English Project", tree
+
+    en.send("winc/click", {"page": "projects", "tab": 2, "id": "reload"})
+    nodes, seen = until_render(en)
+    note = en.expect_notify("winc/notify")
+    assert note["message"] == "Reloaded projects.json", note
+    en.send("winc/exit", {})
+    en.p.wait(timeout=5)
+    assert en.p.stderr.read().decode(errors="replace").strip() == ""
+
+    # 14. English error state with an invalid data file
+    bad_data = os.path.join(tmp, "broken", "projects.json")
+    os.makedirs(os.path.dirname(bad_data))
+    with open(bad_data, "w", encoding="utf-8") as fh:
+        fh.write("{ broken")
+    broken = Proc(bad_data)
+    broken.send(
+        "winc/initialize",
+        {
+            "protocol": 1,
+            "version": "0.4.0",
+            "capabilities": {},
+            "plugin": "winc-projects-manager",
+            "locale": "en-US",
+            "settings": {},
+            "workspace": None,
+            "folders": [],
+            "window": 1,
+        },
+    )
+    assert broken.expect_notify("winc/setStatus")["text"] is None
+    broken.send("winc/pageOpened", {"page": "projects", "tab": 2})
+    nodes = broken.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
+    text = json.dumps(nodes, ensure_ascii=False)
+    assert "Failed to parse projects.json" in text, text
+    assert "JSON syntax error" in text, text
+    assert "解析失败" not in text, text
+    broken.send("winc/exit", {})
+    broken.p.wait(timeout=5)
+    assert broken.p.stderr.read().decode(errors="replace").strip() == ""
+
+    print("smoke test passed (zh-CN + en-US)")
 
 
 if __name__ == "__main__":

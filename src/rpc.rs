@@ -33,7 +33,7 @@ impl Rpc {
     pub fn notify(&mut self, method: &str, params: Value) {
         let message = json!({"jsonrpc": "2.0", "method": method, "params": params});
         if let Err(error) = self.write_message(&message) {
-            eprintln!("winc-projects-manager: 发送 {method} 失败：{error}");
+            eprintln!("winc-projects-manager: failed to send {method}: {error}");
         }
     }
 
@@ -44,7 +44,7 @@ impl Rpc {
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         self.write_message(&message).map_err(|error| RpcError {
             code: -1,
-            message: format!("写入失败：{error}"),
+            message: format!("write failed: {error}"),
         })?;
         loop {
             let frame = match self.read_frame() {
@@ -52,17 +52,17 @@ impl Rpc {
                 Ok(None) => {
                     return Err(RpcError {
                         code: -1,
-                        message: "连接已关闭".to_string(),
+                        message: "connection closed".to_string(),
                     })
                 }
                 Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-                    eprintln!("winc-projects-manager: 忽略无法解析的消息：{error}");
+                    eprintln!("winc-projects-manager: ignoring unreadable message: {error}");
                     continue;
                 }
                 Err(error) => {
                     return Err(RpcError {
                         code: -1,
-                        message: format!("读取失败：{error}"),
+                        message: format!("read failed: {error}"),
                     })
                 }
             };
@@ -82,7 +82,7 @@ impl Rpc {
                 let message = error
                     .get("message")
                     .and_then(Value::as_str)
-                    .unwrap_or("请求失败")
+                    .unwrap_or("request failed")
                     .to_string();
                 return Err(RpcError { code, message });
             }
@@ -104,10 +104,10 @@ impl Rpc {
                 }
                 Ok(None) => return None,
                 Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-                    eprintln!("winc-projects-manager: 忽略无法解析的消息：{error}");
+                    eprintln!("winc-projects-manager: ignoring unreadable message: {error}");
                 }
                 Err(error) => {
-                    eprintln!("winc-projects-manager: 读取消息失败：{error}");
+                    eprintln!("winc-projects-manager: failed to read message: {error}");
                     return None;
                 }
             }
@@ -144,8 +144,9 @@ impl Rpc {
                 }
             }
         }
-        let length = length
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "消息缺少 Content-Length"))?;
+        let length = length.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "message has no Content-Length")
+        })?;
         let mut body = vec![0u8; length];
         self.reader.read_exact(&mut body)?;
         let value = serde_json::from_slice(&body)

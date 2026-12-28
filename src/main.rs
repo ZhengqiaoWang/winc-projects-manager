@@ -1,10 +1,12 @@
 //! winc-projects-manager：Winc Code 插件的主进程，事件循环与各交互流程。
 
+mod i18n;
 mod model;
 mod rpc;
 mod store;
 mod ui;
 
+use crate::i18n::{tr, Lang};
 use crate::model::{
     display_order, group_item_id, group_projects, project_item_id, Doc, Location, Project,
 };
@@ -18,6 +20,7 @@ use std::path::PathBuf;
 
 struct App {
     rpc: Rpc,
+    lang: Lang,
     data_path: PathBuf,
     doc: Doc,
     data_error: Option<String>,
@@ -32,6 +35,7 @@ impl App {
     fn new() -> Self {
         Self {
             rpc: Rpc::new(),
+            lang: Lang::En,
             data_path: store::data_path(),
             doc: Doc::default(),
             data_error: None,
@@ -43,7 +47,7 @@ impl App {
     }
 
     fn reload(&mut self) {
-        match store::load(&self.data_path) {
+        match store::load(&self.data_path, self.lang) {
             Ok(doc) => {
                 self.doc = doc;
                 self.data_error = None;
@@ -91,7 +95,12 @@ impl App {
                 "winc/setStatus",
                 json!({
                     "id": STATUS_ID,
-                    "text": format!("项目：{}", project.alias),
+                    "text": tr!(
+                        self.lang,
+                        "项目：{alias}",
+                        "Project: {alias}",
+                        alias = project.alias
+                    ),
                     "tooltip": project.location.display(),
                     "align": "left"
                 }),
@@ -122,6 +131,7 @@ impl App {
             workspace: self.workspace.as_ref(),
             selected: self.selected.as_deref(),
             error: self.data_error.as_deref(),
+            lang: self.lang,
         });
         self.rpc
             .notify("winc/render", json!({"page": PAGE, "nodes": nodes}));
@@ -180,6 +190,11 @@ impl App {
     }
 
     fn on_initialize(&mut self, params: &Value) {
+        self.lang = params
+            .get("locale")
+            .and_then(Value::as_str)
+            .map(Lang::from_locale)
+            .unwrap_or(Lang::En);
         self.workspace = parse_workspace(params.get("workspace").unwrap_or(&Value::Null));
         self.default_new_window = parse_default_new_window(params.get("settings"));
         self.selected = None;
@@ -239,13 +254,21 @@ impl App {
     fn on_save_current(&mut self) {
         self.reload();
         if let Some(error) = self.data_error.clone() {
-            self.notify_error(&format!("projects.json 有错误，暂时无法保存：{error}"));
+            self.notify_error(&tr!(
+                self.lang,
+                "projects.json 有错误，暂时无法保存：{error}",
+                "projects.json has an error, cannot save yet: {error}",
+                error = error
+            ));
             self.prune_selection();
             self.render_if_open();
             return;
         }
         let Some(workspace) = self.workspace.clone() else {
-            self.notify_info("当前窗口没有打开文件夹");
+            self.notify_info(
+                self.lang
+                    .pick("当前窗口没有打开文件夹", "No folder is open in this window"),
+            );
             self.render_if_open();
             return;
         };
@@ -259,7 +282,12 @@ impl App {
             let id = project_item_id(existing);
             let alias = existing.alias.clone();
             self.selected = Some(id);
-            self.notify_info(&format!("项目已存在：{alias}"));
+            self.notify_info(&tr!(
+                self.lang,
+                "项目已存在：{alias}",
+                "Project already exists: {alias}",
+                alias = alias
+            ));
             self.render_if_open();
             return;
         }
@@ -268,9 +296,12 @@ impl App {
         let reply = self.rpc.request(
             "winc/showInput",
             json!({
-                "title": "保存当前文件夹为项目",
+                "title": self.lang.pick(
+                    "保存当前文件夹为项目",
+                    "Save Current Folder as Project"
+                ),
                 "value": default_alias,
-                "placeholder": "项目别名"
+                "placeholder": self.lang.pick("项目别名", "Project alias")
             }),
         );
         let raw = match reply {
@@ -279,7 +310,12 @@ impl App {
                 None => return,
             },
             Err(error) => {
-                self.notify_error(&format!("无法输入项目别名：{}", error.message));
+                self.notify_error(&tr!(
+                    self.lang,
+                    "无法输入项目别名：{message}",
+                    "Cannot ask for the project alias: {message}",
+                    message = error.message
+                ));
                 self.render_if_open();
                 return;
             }
@@ -289,7 +325,12 @@ impl App {
         // 弹窗期间其他窗口可能改过文件，重新读取后再写入。
         self.reload();
         if let Some(error) = self.data_error.clone() {
-            self.notify_error(&format!("projects.json 有错误，暂时无法保存：{error}"));
+            self.notify_error(&tr!(
+                self.lang,
+                "projects.json 有错误，暂时无法保存：{error}",
+                "projects.json has an error, cannot save yet: {error}",
+                error = error
+            ));
             self.prune_selection();
             self.render_if_open();
             return;
@@ -303,7 +344,12 @@ impl App {
             let id = project_item_id(existing);
             let existing_alias = existing.alias.clone();
             self.selected = Some(id);
-            self.notify_info(&format!("项目已存在：{existing_alias}"));
+            self.notify_info(&tr!(
+                self.lang,
+                "项目已存在：{alias}",
+                "Project already exists: {alias}",
+                alias = existing_alias
+            ));
             self.render_if_open();
             return;
         }
@@ -318,14 +364,24 @@ impl App {
         let id = project_item_id(&project);
         let saved_alias = project.alias.clone();
         self.doc.projects.push(project);
-        if let Err(error) = store::save(&self.data_path, &self.doc) {
+        if let Err(error) = store::save(&self.data_path, &self.doc, self.lang) {
             self.doc.projects.pop();
-            self.notify_error(&format!("保存失败：{error}"));
+            self.notify_error(&tr!(
+                self.lang,
+                "保存失败：{error}",
+                "Save failed: {error}",
+                error = error
+            ));
             self.render_if_open();
             return;
         }
         self.selected = Some(id);
-        self.notify_info(&format!("已保存项目：{saved_alias}"));
+        self.notify_info(&tr!(
+            self.lang,
+            "已保存项目：{alias}",
+            "Saved project: {alias}",
+            alias = saved_alias
+        ));
         self.update_status();
         self.render_if_open();
     }
@@ -345,12 +401,20 @@ impl App {
         self.reload();
         self.prune_selection();
         if let Some(error) = self.data_error.clone() {
-            self.notify_error(&format!("projects.json 有错误，无法打开项目：{error}"));
+            self.notify_error(&tr!(
+                self.lang,
+                "projects.json 有错误，无法打开项目：{error}",
+                "projects.json has an error, cannot open the project: {error}",
+                error = error
+            ));
             self.render_if_open();
             return;
         }
         let Some(project) = self.selected_project() else {
-            self.notify_info("请先在列表中选择一个项目");
+            self.notify_info(self.lang.pick(
+                "请先在列表中选择一个项目",
+                "Select a project in the list first",
+            ));
             self.render_if_open();
             return;
         };
@@ -369,7 +433,7 @@ impl App {
         match self.rpc.request("winc/openFolder", params) {
             Ok(_) => {}
             Err(error) => {
-                self.notify_error(&open_error(&error));
+                self.notify_error(&open_error(&error, self.lang));
                 self.render_if_open();
             }
         }
@@ -379,8 +443,13 @@ impl App {
 
     fn on_edit_data(&mut self) {
         self.reload();
-        if let Err(error) = store::ensure_exists(&self.data_path) {
-            self.notify_error(&format!("无法创建数据文件：{error}"));
+        if let Err(error) = store::ensure_exists(&self.data_path, self.lang) {
+            self.notify_error(&tr!(
+                self.lang,
+                "无法创建数据文件：{error}",
+                "Cannot create the data file: {error}",
+                error = error
+            ));
             self.render_if_open();
             return;
         }
@@ -396,8 +465,16 @@ impl App {
         self.update_status();
         self.render_if_open();
         match self.data_error.clone() {
-            Some(error) => self.notify_error(&format!("projects.json 解析失败：{error}")),
-            None => self.notify_info("已重新加载 projects.json"),
+            Some(error) => self.notify_error(&tr!(
+                self.lang,
+                "projects.json 解析失败：{error}",
+                "Failed to parse projects.json: {error}",
+                error = error
+            )),
+            None => self.notify_info(
+                self.lang
+                    .pick("已重新加载 projects.json", "Reloaded projects.json"),
+            ),
         }
     }
 
@@ -407,12 +484,17 @@ impl App {
         self.reload();
         self.prune_selection();
         if let Some(error) = self.data_error.clone() {
-            self.notify_error(&format!("projects.json 有错误，无法切换项目：{error}"));
+            self.notify_error(&tr!(
+                self.lang,
+                "projects.json 有错误，无法切换项目：{error}",
+                "projects.json has an error, cannot switch projects: {error}",
+                error = error
+            ));
             self.render_if_open();
             return;
         }
         if self.doc.projects.is_empty() {
-            self.notify_info("还没有保存的项目");
+            self.notify_info(self.lang.pick("还没有保存的项目", "No saved projects yet"));
             self.render_if_open();
             return;
         }
@@ -422,7 +504,10 @@ impl App {
             .cloned()
             .collect();
         if ordered.len() > 1000 {
-            self.notify_error("项目数量超过 1000，快速切换无法列出全部项目；请使用侧边栏");
+            self.notify_error(self.lang.pick(
+                "项目数量超过 1000，快速切换无法列出全部项目；请使用侧边栏",
+                "More than 1000 projects: Quick Switch cannot list them all. Use the sidebar instead.",
+            ));
             return;
         }
         let current_key = self.current_project().map(|project| project.location.key());
@@ -441,7 +526,7 @@ impl App {
                 } else {
                     clip_chars(&project.alias, 200)
                 };
-                let detail = switch_detail(project);
+                let detail = switch_detail(project, self.lang);
                 let mut item = json!({"label": label});
                 if !detail.is_empty() {
                     item["detail"] = json!(detail);
@@ -450,9 +535,12 @@ impl App {
             })
             .collect();
         let mut params = json!({
-            "title": "打开项目",
+            "title": self.lang.pick("打开项目", "Open Project"),
             "items": items,
-            "placeholder": "按名称、分组、标签或路径筛选"
+            "placeholder": self.lang.pick(
+                "按名称、分组、标签或路径筛选",
+                "Filter by name, group, tag or path"
+            )
         });
         if let Some(index) = selected {
             params["selected"] = json!(index);
@@ -468,7 +556,12 @@ impl App {
                 self.open_project(&project, self.default_new_window);
             }
             Err(error) => {
-                self.notify_error(&format!("无法打开项目列表：{}", error.message));
+                self.notify_error(&tr!(
+                    self.lang,
+                    "无法打开项目列表：{message}",
+                    "Cannot open the project list: {message}",
+                    message = error.message
+                ));
             }
         }
     }
@@ -506,14 +599,42 @@ fn parse_workspace(value: &Value) -> Option<Location> {
     })
 }
 
-fn open_error(error: &RpcError) -> String {
+fn open_error(error: &RpcError, lang: Lang) -> String {
     match error.code {
-        -32004 => "操作已超时，请在 Winc 中重新操作后再试".to_string(),
-        -32006 => "SSH 主机不可用或无法连接".to_string(),
-        -32007 => "目标不是可以打开的文件夹".to_string(),
-        -32010 => "缺少打开该位置的权限".to_string(),
-        -32602 => "打开参数无效".to_string(),
-        _ => format!("打开失败（{}）：{}", error.code, error.message),
+        -32004 => lang
+            .pick(
+                "操作已超时，请在 Winc 中重新操作后再试",
+                "The action timed out. Try again in Winc.",
+            )
+            .to_string(),
+        -32006 => lang
+            .pick(
+                "SSH 主机不可用或无法连接",
+                "The SSH host is unavailable or cannot be reached",
+            )
+            .to_string(),
+        -32007 => lang
+            .pick(
+                "目标不是可以打开的文件夹",
+                "The target is not a folder that can be opened",
+            )
+            .to_string(),
+        -32010 => lang
+            .pick(
+                "缺少打开该位置的权限",
+                "Permission to open this location is missing",
+            )
+            .to_string(),
+        -32602 => lang
+            .pick("打开参数无效", "Invalid parameters for opening")
+            .to_string(),
+        _ => tr!(
+            lang,
+            "打开失败（{code}）：{message}",
+            "Open failed ({code}): {message}",
+            code = error.code,
+            message = error.message
+        ),
     }
 }
 
@@ -567,32 +688,26 @@ mod tests {
         )));
     }
 
+    fn rpc_error(code: i64, message: &str) -> RpcError {
+        RpcError {
+            code,
+            message: message.to_string(),
+        }
+    }
+
     #[test]
     fn maps_open_folder_errors() {
-        assert!(open_error(&RpcError {
-            code: -32004,
-            message: "x".into()
-        })
-        .contains("超时"));
-        assert!(open_error(&RpcError {
-            code: -32006,
-            message: "x".into()
-        })
-        .contains("SSH"));
-        assert!(open_error(&RpcError {
-            code: -32007,
-            message: "x".into()
-        })
-        .contains("文件夹"));
-        assert!(open_error(&RpcError {
-            code: -32010,
-            message: "x".into()
-        })
-        .contains("权限"));
-        assert!(open_error(&RpcError {
-            code: -1,
-            message: "boom".into()
-        })
-        .contains("boom"));
+        assert!(open_error(&rpc_error(-32004, "x"), Lang::Zh).contains("超时"));
+        assert!(open_error(&rpc_error(-32006, "x"), Lang::Zh).contains("SSH"));
+        assert!(open_error(&rpc_error(-32007, "x"), Lang::Zh).contains("文件夹"));
+        assert!(open_error(&rpc_error(-32010, "x"), Lang::Zh).contains("权限"));
+        assert!(open_error(&rpc_error(-1, "boom"), Lang::Zh).contains("boom"));
+
+        assert!(open_error(&rpc_error(-32004, "x"), Lang::En).contains("timed out"));
+        assert!(open_error(&rpc_error(-32006, "x"), Lang::En).contains("SSH"));
+        assert!(open_error(&rpc_error(-32007, "x"), Lang::En).contains("folder"));
+        assert!(open_error(&rpc_error(-32010, "x"), Lang::En).contains("Permission"));
+        assert!(open_error(&rpc_error(-1, "boom"), Lang::En).contains("Open failed (-1): boom"));
+        assert!(!open_error(&rpc_error(-32004, "x"), Lang::En).contains("超时"));
     }
 }

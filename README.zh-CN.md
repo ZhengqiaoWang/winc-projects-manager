@@ -71,6 +71,10 @@
 
 - **快速切换的打开方式**（`defaultOpenMode`）：`newWindow`（默认）或 `currentWindow`。只影响快速切换；侧边栏的两个按钮始终明确指定打开方式。
 
+## 界面语言
+
+插件支持简体中文与英文。插件名、页面标题与设置项名称由 Winc 按 `locales/zh-CN.json`、`locales/en-US.json` 解析；侧边栏、弹窗、状态栏与提示文案读取 `winc/initialize` 传入的 `locale`，跟随 Winc 的界面语言。运行中的 Winc 切换语言后，插件在重新加载或重启后生效。
+
 ## 构建
 
 在仓库根目录（也就是插件目录）中执行：
@@ -88,8 +92,6 @@ cp target/release/winc-projects-manager .winc-bin/
 构建到 `.winc-bin` 后可以运行协议级冒烟测试：`python tools/mock_winc.py`。
 
 `winc plugin pack` 只会打包清单、语言文件、README/CHANGELOG/LICENSE 以及清单引用的文件，不会打包以点号开头的目录，所以 `.winc-bin/` 不在包里。作为开发插件直接加载目录即可使用；若要分发压缩包，需要通过 `main.binaries` 为各平台发布二进制。
-
-插件界面（侧边栏与弹窗）目前为中文。
 
 ## 许可证
 
