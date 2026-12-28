@@ -3,18 +3,33 @@
   "manifestVersion": 1,
   "type": "code",
   "license": "MIT",
-  "id": "winc-projects-manager",
+  "id": "zhengqiaowang.winc-projects-manager",
   "name": "%plugin.name%",
   "version": "0.1.0",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
-  "categories": ["tools"],
-  "platforms": ["windows", "macos", "linux"],
+  "categories": [
+    "tools"
+  ],
+  "platforms": [
+    "windows",
+    "macos",
+    "linux"
+  ],
   "permissions": [
     "projects",
-    { "kind": "file", "scope": "all" },
-    { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-projects-manager.exe" },
-    { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-projects-manager" }
+    {
+      "kind": "file",
+      "scope": "all"
+    },
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/winc-projects-manager.exe"
+    },
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/winc-projects-manager"
+    }
   ],
   "main": {
     "command": {
@@ -22,8 +37,15 @@
       "macos": "${plugin:dir}/.winc-bin/winc-projects-manager",
       "linux": "${plugin:dir}/.winc-bin/winc-projects-manager"
     },
-    "platforms": ["windows", "macos", "linux"],
-    "files": ["icons/project.svg", "icons/project-remote.svg"]
+    "platforms": [
+      "windows",
+      "macos",
+      "linux"
+    ],
+    "files": [
+      "icons/project.svg",
+      "icons/project-remote.svg"
+    ]
   },
   "contributes": {
     "settings": [
@@ -32,7 +54,10 @@
         "title": "%setting.defaultOpenMode.title%",
         "description": "%setting.defaultOpenMode.description%",
         "type": "choice",
-        "options": ["newWindow", "currentWindow"],
+        "options": [
+          "newWindow",
+          "currentWindow"
+        ],
         "optionLabels": [
           "%setting.defaultOpenMode.newWindow%",
           "%setting.defaultOpenMode.currentWindow%"
@@ -51,7 +76,7 @@
     "keybindings": [
       {
         "key": "ctrl+alt+p",
-        "command": "main:winc-projects-manager.quick-switch"
+        "command": "main:zhengqiaowang.winc-projects-manager.quick-switch"
       }
     ]
   }

@@ -2,8 +2,8 @@
 
 > 仓库根目录即插件目录：`git@github.com:ZhengqiaoWang/winc-projects-manager.git`。
 
-> 插件 id：`winc-projects-manager`
-> 页面 id：`projects`（侧边栏）；主进程动作：`main:winc-projects-manager.quick-switch`
+> 插件 id：`zhengqiaowang.winc-projects-manager`
+> 页面 id：`projects`（侧边栏）；主进程动作：`main:zhengqiaowang.winc-projects-manager.quick-switch`
 > 状态：已实现并通过单元测试、`winc plugin check`、协议级 mock 测试与实机加载验证。
 > 实现代码：本仓库根目录（即插件目录）；设计变更记录见文末。
 
@@ -113,7 +113,7 @@
   - `{kind:"process", command:"${plugin:dir}/.winc-bin/winc-projects-manager(.exe)"}`：分别声明两个平台文件名，只授权启动插件自带二进制（`winc plugin check` 要求）。
 - `contributes.settings`：`defaultOpenMode`，`choice`，选项 `newWindow`/`currentWindow`，默认 `newWindow`。
 - `contributes.pages`：`projects`，`where: "sidebar"`，`icon: "icons/projects.svg"`。
-- `contributes.keybindings`：`ctrl+alt+p` → `main:winc-projects-manager.quick-switch`（动作名只能用小写字母、数字、`-`、`_`）。
+- `contributes.keybindings`：`ctrl+alt+p` → `main:zhengqiaowang.winc-projects-manager.quick-switch`（动作名只能用小写字母、数字、`-`、`_`）。
 
 ## 6. 代码结构
 
@@ -193,7 +193,7 @@ winc-projects-manager/            # 仓库根目录
 
 相对 v0.2：
 
-- 插件 id 由 `zhengqiaowang.projects_manager` 改为 `zhengqiaowang.projects-manager`；v0.4 再改为 `winc-projects-manager`（与显示名、仓库名一致），快捷键命令相应变为 `main:winc-projects-manager.quick-switch`。
+- 插件 id 由 `zhengqiaowang.projects_manager` 改为 `zhengqiaowang.projects-manager`；v0.4 改为 `zhengqiaowang.winc-projects-manager`（带发布者前缀，便于管理；显示名与仓库名仍为 `winc-projects-manager`），快捷键命令相应变为 `main:zhengqiaowang.winc-projects-manager.quick-switch`。
 - 删除侧边栏的改名/分组/标签/删除功能（以及对应的 `showInput`/`showPick` 编辑流程与两段式删除按钮）。
 - 新增「编辑 projects.json」与「刷新」按钮；错误态允许直接打开数据文件修正。
 - 数据目录由 `%APPDATA%\winc\plugin-data\...` 改为 `%APPDATA%\winc-projects-manager\projects.json`（Winc 源码无 `plugin-data` 约定）。
@@ -202,5 +202,5 @@ winc-projects-manager/            # 仓库根目录
 
 v0.4：
 
-- 插件显示名、id、仓库名统一为 `winc-projects-manager`。
+- 显示名与仓库名为 `winc-projects-manager`，插件 id 为 `zhengqiaowang.winc-projects-manager`（带发布者前缀）。
 - 界面与错误信息支持中文/英文双语，跟随 Winc 界面语言；`locales` 清单文字双语，README 分英文版与中文版。
