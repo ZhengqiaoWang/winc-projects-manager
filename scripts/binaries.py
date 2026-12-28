@@ -21,6 +21,7 @@ PLUGIN = "winc-projects-manager"
 TARGETS = [
     "linux-arm64",
     "linux-x64",
+    "windows-arm64",
     "windows-x64",
 ]
 PLATFORMS = {"linux", "windows"}

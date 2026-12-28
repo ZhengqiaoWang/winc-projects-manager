@@ -74,6 +74,9 @@ jobs:
           - name: linux-x64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
           - name: windows-x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -140,8 +143,14 @@ jobs:
           TAG: ${{ needs.tag.outputs.name }}
         run: |
           ls -l dist
-          gh release create "$TAG" dist/*.zip \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "$TAG" \
-            --generate-notes
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+          else
+            gh release create "$TAG" dist/*.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --generate-notes
+          fi

@@ -14,7 +14,7 @@ when Winc is in Chinese, English otherwise.
 ## Requirements
 
 - Winc 0.4.0 or newer with v1 plugin support.
-- A prebuilt program for your platform (Windows x64, Linux x64 or Linux arm64), which Winc
+- A prebuilt program for your platform (Windows x64/arm64 or Linux x64/arm64), which Winc
   downloads from this repository's GitHub Release when it installs the plugin.
 - No other programs are required. Building from source needs Rust; see the
   [repository README](https://github.com/ZhengqiaoWang/winc-projects-manager#readme).
