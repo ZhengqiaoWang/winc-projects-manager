@@ -8,8 +8,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+PLUGIN = ROOT / "plugins" / "winc-projects-manager"
 EXE = str(
-    ROOT
+    PLUGIN
     / ".winc-bin"
     / ("winc-projects-manager.exe" if sys.platform == "win32" else "winc-projects-manager")
 )

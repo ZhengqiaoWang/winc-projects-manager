@@ -2,97 +2,93 @@
 
 [English](README.md) · 简体中文
 
-[Winc](https://winc.si) 的项目管理插件：维护一份本地和 SSH 项目目录清单，在侧边栏按分组和标签浏览，并在新窗口或当前窗口中打开。
+**winc-projects-manager** 是 [Winc](https://winc.si) 的代码插件源码仓库：维护本地和 SSH 项目目录清单，在侧边栏按分组和标签浏览，并在新窗口或当前窗口中打开。
 
-项目清单就是一个普通的 JSON 文件，改名、分组、打标签、删除都通过直接编辑该文件完成；侧边栏有一个按钮可以在 Winc 编辑器里打开它。
+- 插件说明（中文）：[plugins/winc-projects-manager/README.zh-CN.md](plugins/winc-projects-manager/README.zh-CN.md)
+- 插件说明（英文）：[plugins/winc-projects-manager/README.md](plugins/winc-projects-manager/README.md)
+- 设计与协议笔记：[docs/winc-project-manager-design.md](docs/winc-project-manager-design.md)
 
-设计与协议笔记：[docs/winc-project-manager-design.md](docs/winc-project-manager-design.md)。
+## 仓库结构
 
-## 功能
+仓库遵循 [Winc 插件规范](https://github.com/DEEIX-AI/winc-registry/blob/main/docs/plugins/README.zh-CN.md)：`plugins/` 下每个插件一个独立目录，清单、README、许可证、语言文件、图标、源码与 Cargo 配置都放在该目录内。
 
-- **侧边栏项目视图**：按 `group` 分组，每行显示别名、SSH 主机和标签；与当前窗口打开的文件夹匹配的项目前有 `•` 标记。
-- **保存当前文件夹**：当前窗口打开的文件夹还不在清单里时，侧边栏显示 **＋ 保存当前文件夹为项目**，弹窗询问别名（默认取路径最后一段）。
-- **打开**：选中项目后显示详情卡片，提供 **新窗口打开** 和 **当前窗口打开**，都复用 Winc 自带的文件夹打开流程。
-- **快速切换**：按 `Ctrl+Alt+P` 或点击状态栏上的项目名，从可搜索的列表中选择项目。打开方式由设置项 *快速切换的打开方式* 控制（默认 `newWindow`，可改为 `currentWindow`）。
-- **编辑 projects.json / 刷新**：点击 **编辑 projects.json** 在编辑器中打开数据文件，改完保存后点击 **刷新** 重新加载。
-- **宽容解析**：可以省略别名、把标签写成逗号分隔的字符串、保留未知字段（写回时原样保留），也支持几种简写。JSON 语法或条目有误时，侧边栏会显示带序号（条目）的错误信息，修正前不会写入文件。
-
-## 数据文件
-
-| 系统    | 路径                                                          |
-| ------- | ------------------------------------------------------------- |
-| Windows | `%APPDATA%\winc-projects-manager\projects.json`               |
-| macOS   | `~/Library/Application Support/winc-projects-manager/projects.json` |
-| Linux   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json`（或 `~/.config/...`） |
-
-设置环境变量 `WINC_PROJECTS_DATA` 可以改用其他文件（开发调试用）。
-
-### 格式
-
-```json
-{
-  "version": 1,
-  "projects": [
-    {
-      "alias": "网关",
-      "group": "工作",
-      "tags": ["linux", "ssh"],
-      "remote": { "host": "me@build", "path": "/home/me/gateway" }
-    },
-    {
-      "alias": "本地项目",
-      "group": "工作",
-      "tags": ["c++"],
-      "path": "C:/work/demo"
-    },
-    {
-      "path": "C:/work/scratch"
-    }
-  ]
-}
+```text
+.
+├── Cargo.toml / Cargo.lock        # Cargo 工作区与锁文件
+├── README.md / README.zh-CN.md    # 仓库说明（本文件）
+├── LICENSE                        # 仓库许可证（MIT）
+├── .github/workflows/native.yml   # 检查、原生构建与 GitHub Release
+├── docs/                          # 设计与协议笔记
+├── scripts/binaries.py            # 发布后写入 main.binaries
+├── tools/mock_winc.py             # 协议级 mock 宿主冒烟测试
+└── plugins/
+    └── winc-projects-manager/     # 注册的插件目录（source.path）
+        ├── plugin.json
+        ├── README.md / README.zh-CN.md
+        ├── LICENSE
+        ├── CHANGELOG.md
+        ├── Cargo.toml
+        ├── locales/
+        ├── icons/
+        ├── src/
+        └── .winc-bin/             # 本地开发构建产物（不提交）
 ```
 
-- `path`：本地绝对路径（用正斜杠，或把反斜杠写成 `\\`）。本地项目必需。
-- `remote`：SSH 位置，可以写成 `{ "host": "user@host", "path": "/绝对/路径" }`，也可以写成主机名字符串 `"user@host"` 加顶层的 `path`（以 `/` 开头，不能含 `..`）。`path` 和 `remote` 只能二选一。
-- `alias`：可省略，默认取路径最后一段。
-- `group`：可省略；没有分组的项目归入「未分组」。分组按在文件中首次出现的顺序排列。
-- `tags`：可省略；可以写成字符串数组，也可以写成用 `,` 或 `，` 分隔的字符串。会自动去掉空白和重复项。
-- 项目和顶层的其他字段在插件写回文件时原样保留。
-- 顶层也可以直接是项目数组。同一位置的项目只保留第一条；本地路径比较时会统一斜杠，Windows 下忽略大小写。
+插件 id 为 `zhengqiaowang.winc-projects-manager`；显示名与仓库名为 `winc-projects-manager`。
 
-插件保存时会先写 `projects.json.tmp`，把旧文件备份为 `projects.json.bak`，再替换 `projects.json`。
+## 环境要求
 
-## 权限
+- [Winc](https://winc.si) 0.4.0 及以上，支持 v1 插件布局。
+- 从源码构建需要 Rust stable（含 rustfmt、clippy）。
+- 运行可选的 mock 冒烟测试与 `scripts/binaries.py` 需要 Python 3。
 
-- `projects`：通过 `winc/openFolder` 打开文件夹，也允许打开来自其他 SSH 主机的项目。
-- `file`（scope `all`）：读写 `projects.json`，并在编辑器中打开它。
+插件本身不依赖其他程序。
 
-## 设置
+## 构建与测试
 
-- **快速切换的打开方式**（`defaultOpenMode`）：`newWindow`（默认）或 `currentWindow`。只影响快速切换；侧边栏的两个按钮始终明确指定打开方式。
-
-## 界面语言
-
-插件支持简体中文与英文。插件名、页面标题与设置项名称由 Winc 按 `locales/zh-CN.json`、`locales/en-US.json` 解析；侧边栏、弹窗、状态栏与提示文案读取 `winc/initialize` 传入的 `locale`，跟随 Winc 的界面语言。运行中的 Winc 切换语言后，插件在重新加载或重启后生效。
-
-## 构建
-
-在仓库根目录（也就是插件目录）中执行：
+在仓库根目录执行：
 
 ```sh
-cargo test
-cargo build --release
-mkdir -p .winc-bin
-cp target/release/winc-projects-manager .winc-bin/
-# Windows（PowerShell）：Copy-Item target\release\winc-projects-manager.exe .winc-bin\
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p winc-projects-manager
 ```
 
-然后在 Winc 中选择 **设置 → 插件 → 添加插件 → 加载开发插件**，选中本仓库目录。
+发布产物位于 `target/release/winc-projects-manager`（Windows 为 `target\release\winc-projects-manager.exe`）。
 
-构建到 `.winc-bin` 后可以运行协议级冒烟测试：`python tools/mock_winc.py`。
+本地开发时，把二进制复制到插件目录，再在 Winc 中把该目录加载为开发插件：
 
-`winc plugin pack` 只会打包清单、语言文件、README/CHANGELOG/LICENSE 以及清单引用的文件，不会打包以点号开头的目录，所以 `.winc-bin/` 不在包里。作为开发插件直接加载目录即可使用；若要分发压缩包，需要通过 `main.binaries` 为各平台发布二进制。
+```sh
+mkdir -p plugins/winc-projects-manager/.winc-bin
+cp target/release/winc-projects-manager plugins/winc-projects-manager/.winc-bin/
+# Windows（PowerShell）：
+# Copy-Item target\release\winc-projects-manager.exe plugins\winc-projects-manager\.winc-bin\
+python tools/mock_winc.py
+winc plugin check plugins/winc-projects-manager
+```
+
+在 Winc 中选择 **设置 → 插件 → 添加插件 → 加载开发插件**，选中 `plugins/winc-projects-manager`。
+
+`winc plugin pack` 只打包清单、语言文件、README/CHANGELOG/LICENSE 与清单引用的文件，不打包以点号开头的目录，因此 `.winc-bin/` 不会进包；通过 Registry 安装时使用的是 `main.binaries` 中列出的预编译压缩包。
+
+## 发布
+
+本插件是代码插件，清单必须在 `main.binaries` 中为每个支持的系统与架构列出预编译 ZIP。仓库的 [Native 工作流](.github/workflows/native.yml) 从本仓库源码构建并发布 GitHub Release。
+
+1. 更新 `plugins/winc-projects-manager/plugin.json` 与 `plugins/winc-projects-manager/Cargo.toml` 的版本号，并在 `CHANGELOG.md` 记录改动，提交并推送到 `main`。
+2. 打标签并推送（`git tag v0.1.0 && git push origin v0.1.0`），或在 Actions 中手动运行 **Native** 并填写标签。工作流会运行检查，为 macOS、Linux、Windows 的 arm64 与 x64 构建 `winc-projects-manager-<os>-<arch>.zip`，并创建带这些压缩包的 GitHub Release。
+3. 在本机登录 GitHub CLI 后，把压缩包的地址、大小与 SHA-256 写入清单：
+
+   ```sh
+   python3 -I scripts/binaries.py v0.1.0
+   git add plugins/winc-projects-manager/plugin.json
+   git commit -m "Add binaries for v0.1.0"
+   ```
+
+   脚本读取 Release 附件，只改写 `main.binaries`；六个压缩包缺任何一个都不会写入。
+4. 在 [winc-registry](https://github.com/DEEIX-AI/winc-registry) 提交 `plugins/zhengqiaowang.winc-projects-manager.toml`，填写 `repository = "ZhengqiaoWang/winc-projects-manager"`、`path = "plugins/winc-projects-manager"`、版本、最新提交 SHA 与作者署名，并在 PR 中附上工作流运行记录。
 
 ## 许可证
 
-MIT
+MIT。见 [LICENSE](LICENSE) 与 [plugins/winc-projects-manager/LICENSE](plugins/winc-projects-manager/LICENSE)。

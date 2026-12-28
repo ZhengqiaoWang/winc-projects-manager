@@ -1,2 +1,4 @@
 /target/
-/.winc-bin/
+/plugins/winc-projects-manager/.winc-bin/
+__pycache__/
+*.pyc

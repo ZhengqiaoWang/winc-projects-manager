@@ -1,11 +1,11 @@
-# winc-projects-manager 设计方案（v0.4，已实现）
+# winc-projects-manager 设计方案（v0.5，已实现）
 
-> 仓库根目录即插件目录：`git@github.com:ZhengqiaoWang/winc-projects-manager.git`。
+> 仓库：`git@github.com:ZhengqiaoWang/winc-projects-manager.git`，按 winc-registry 插件规范组织：插件目录为 `plugins/winc-projects-manager/`。
 
 > 插件 id：`zhengqiaowang.winc-projects-manager`
 > 页面 id：`projects`（侧边栏）；主进程动作：`main:zhengqiaowang.winc-projects-manager.quick-switch`
 > 状态：已实现并通过单元测试、`winc plugin check`、协议级 mock 测试与实机加载验证。
-> 实现代码：本仓库根目录（即插件目录）；设计变更记录见文末。
+> 实现代码：仓库中的 `plugins/winc-projects-manager/`；设计变更记录见文末。
 
 ## 1. 产品边界
 
@@ -107,6 +107,7 @@
 - `main.command`：Windows/macOS/Linux 均指向 `${plugin:dir}/.winc-bin/winc-projects-manager(.exe)`。
 - `main.files`：`icons/project.svg`、`icons/project-remote.svg`（树项图标只在代码中引用，需显式列出才会被 `winc plugin pack` 打包）。
 - 打包注意：`winc plugin pack` 不打包以点号开头的目录，`.winc-bin/` 不进压缩包；开发插件直接从目录加载可用，分发时需通过 `main.binaries` 发布各平台二进制。
+- `main.binaries`（Registry 代码插件要求）：按 `main.platforms`（windows/macos/linux）×（arm64/x64）列出 6 个压缩包，URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。当前清单在首次发布前不含 `main.binaries`；打 tag 由 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `python3 -I scripts/binaries.py <tag>` 写入真实的 `url`/`sha256`/`size` 并提交。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
 - `permissions`：
   - `projects`：`openFolder` 打开任意曾打开过的位置（含其他 SSH 主机）；
   - `{kind:"file", scope:"all"}`：读写配置目录中的 `projects.json` 并在编辑器打开，同时允许打开工作区外的本地文件夹；
@@ -118,22 +119,30 @@
 ## 6. 代码结构
 
 ```
-winc-projects-manager/            # 仓库根目录
-  plugin.json
-  .gitignore
-  locales/{zh-CN,en-US}.json
-  icons/{projects,project,project-remote}.svg
-  README.md  README.zh-CN.md  LICENSE  CHANGELOG.md
-  .winc-bin/winc-projects-manager.exe   # 构建产物，不提交，加载开发插件时使用
-  src/
-    main.rs   # 事件循环、状态、各流程（保存/打开/编辑/刷新/快速切换/状态栏）
-    i18n.rs   # Lang（按 locale 选中文/英文）、pick 与 tr! 本地化模板（含单测）
-    model.rs  # Location/Project/Doc、宽容解析、分组、稳定 ID、序列化（含单测）
-    store.rs  # 数据路径、读取、原子写入+备份、ensure_exists（含单测）
-    rpc.rs    # Content-Length 分帧、通知、同步请求、通知排队
-    ui.rs     # 侧边栏节点构造：顶栏/错误态/空态/树/详情卡（含单测）
-  tools/mock_winc.py  # 协议级 mock 宿主冒烟测试（相对脚本定位 .winc-bin）
-  docs/winc-project-manager-design.md  # 本文档
+winc-projects-manager/                  # 仓库根目录
+  Cargo.toml  Cargo.lock                # Cargo 工作区（成员 plugins/winc-projects-manager）
+  README.md  README.zh-CN.md            # 仓库说明（结构、构建、发布、注册）
+  LICENSE                               # 仓库许可证（MIT）
+  .gitignore                            # /target/、plugins/winc-projects-manager/.winc-bin/
+  .github/workflows/native.yml          # 检查、6 平台构建、GitHub Release
+  scripts/binaries.py                   # 发布后从 Release 附件写入 main.binaries
+  tools/mock_winc.py                    # 协议级 mock 宿主冒烟测试（定位插件 .winc-bin）
+  docs/winc-project-manager-design.md   # 本文档
+  plugins/winc-projects-manager/        # 注册的插件目录（source.path）
+    plugin.json                         # 清单（id：zhengqiaowang.winc-projects-manager）
+    README.md  README.zh-CN.md          # 插件介绍、用法、数据处理说明
+    LICENSE  CHANGELOG.md
+    Cargo.toml                          # package winc-projects-manager
+    locales/{zh-CN,en-US}.json
+    icons/{projects,project,project-remote}.svg
+    .winc-bin/winc-projects-manager.exe # 构建产物，不提交，加载开发插件时使用
+    src/
+      main.rs   # 事件循环、状态、各流程（保存/打开/编辑/刷新/快速切换/状态栏）
+      i18n.rs   # Lang（按 locale 选中文/英文）、pick 与 tr! 本地化模板（含单测）
+      model.rs  # Location/Project/Doc、宽容解析、分组、稳定 ID、序列化（含单测）
+      store.rs  # 数据路径、读取、原子写入+备份、ensure_exists（含单测）
+      rpc.rs    # Content-Length 分帧、通知、同步请求、通知排队
+      ui.rs     # 侧边栏节点构造：顶栏/错误态/空态/树/详情卡（含单测）
 ```
 
 ## 7. 关键流程
@@ -169,17 +178,16 @@ winc-projects-manager/            # 仓库根目录
 
 ## 8. 验证
 
-- `cargo test`：30 个单元测试（解析、中英文错误定位、去重、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
-- `cargo clippy --all-targets -- -D warnings`：0 警告。
-- `winc.exe plugin check winc-projects-manager`：0 errors, 0 warnings。
-- `python tools/mock_winc.py`：中文场景覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目；英文场景（`locale: "en-US"`）覆盖状态栏 `Project: …`、顶栏 `Current: …`、`Edit projects.json`/`Refresh`、`Ungrouped`、详情卡 `Location:`/`Group: … · Tags:`/`Open in New Window`、`showPick` 的 `Open Project` 与说明、`Save Current Folder as Project` 保存流程、`Reloaded projects.json` 以及损坏文件的 `Failed to parse projects.json` + `JSON syntax error`，全部通过。
+- `cargo test --workspace`：30 个单元测试（解析、中英文错误定位、去重、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
+- `cargo clippy --workspace --all-targets -- -D warnings`：0 警告；`cargo fmt --all --check` 通过。
+- `winc.exe plugin check plugins/winc-projects-manager`：0 errors, 0 warnings。
+- `python tools/mock_winc.py`（插件二进制位于 `plugins/winc-projects-manager/.winc-bin/`）：中文场景覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目；英文场景（`locale: "en-US"`）覆盖状态栏 `Project: …`、顶栏 `Current: …`、`Edit projects.json`/`Refresh`、`Ungrouped`、详情卡 `Location:`/`Group: … · Tags:`/`Open in New Window`、`showPick` 的 `Open Project` 与说明、`Save Current Folder as Project` 保存流程、`Reloaded projects.json` 以及损坏文件的 `Failed to parse projects.json` + `JSON syntax error`，全部通过。
 - 实机加载验证：用户在 Winc 0.4.0 中加载开发插件，体验无问题（改名与中英文界面为之后调整）。
 
 ## 9. 后续可做
 
-- 实机加载后视需要调整文案与间距；为 macOS/Linux 提供构建产物与 `main.binaries`。
-- 若需要，可加 `contributes.menus`（编辑器菜单快速切换入口）或窗口内文件变化监听自动刷新。
-- 发布：GitHub Action 构建、`winc plugin pack`、注册表 PR。
+- 实机加载后视需要调整文案与间距；若需要，可加 `contributes.menus`（编辑器菜单快速切换入口）或窗口内文件变化监听自动刷新。
+- 首次发布：提交代码后打 `v0.1.0` 标签（或手动运行 Native 工作流）生成 Release 与 6 个平台压缩包，执行 `python3 -I scripts/binaries.py v0.1.0` 写入 `main.binaries` 并提交，再向 winc-registry 提交 `plugins/zhengqiaowang.winc-projects-manager.toml`（`path = "plugins/winc-projects-manager"`）并附上工作流运行记录。
 
 ## 10. 界面语言（中文 / 英文）
 
@@ -204,3 +212,10 @@ v0.4：
 
 - 显示名与仓库名为 `winc-projects-manager`，插件 id 为 `zhengqiaowang.winc-projects-manager`（带发布者前缀）。
 - 界面与错误信息支持中文/英文双语，跟随 Winc 界面语言；`locales` 清单文字双语，README 分英文版与中文版。
+
+v0.5（按 winc-registry 插件规范调整结构）：
+
+- 仓库改为规范布局：插件文件全部位于 `plugins/winc-projects-manager/`（清单、README、LICENSE、CHANGELOG、源码、locales、icons），`source.path` 即该目录；根目录新增仓库 README（中英文）、Cargo 工作区、`.github/workflows/native.yml`、`scripts/binaries.py`。
+- 插件 README 增加「程序处理的数据」说明（读取、保存与不向其他服务发送数据），并拆分为英文默认 `README.md` 与中文 `README.zh-CN.md`；根 README 说明仓库结构、构建、发布与注册步骤。
+- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 macOS/Linux/Windows 的 arm64 与 x64 六个压缩包并创建 GitHub Release；`scripts/binaries.py <tag>` 校验六个附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
+- 插件清单的 `id` 保持 `zhengqiaowang.winc-projects-manager`（两段以上、带发布者前缀，符合 Registry 规则）。

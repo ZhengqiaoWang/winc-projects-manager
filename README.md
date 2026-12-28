@@ -2,128 +2,115 @@
 
 English · [Chinese](README.zh-CN.md)
 
-A project manager for [Winc](https://winc.si): keep a list of local and SSH folders, browse them by
-group and tag in the sidebar, and open them in a new window or in the current window.
+Source repository for the **winc-projects-manager** code plugin for [Winc](https://winc.si): keep a
+list of local and SSH project folders, browse them by group and tag in the sidebar, and open them
+in a new window or in the current window.
 
-The list lives in a plain JSON file, so renaming, grouping, tagging and removing projects is done by
-editing that file directly. The sidebar offers a button that opens it in the Winc editor.
+- Plugin README (English): [plugins/winc-projects-manager/README.md](plugins/winc-projects-manager/README.md)
+- Plugin README (Chinese): [plugins/winc-projects-manager/README.zh-CN.md](plugins/winc-projects-manager/README.zh-CN.md)
+- Design and protocol notes (Chinese): [docs/winc-project-manager-design.md](docs/winc-project-manager-design.md)
 
-The sidebar, dialogs, status bar item and notifications follow Winc's interface language: Chinese
-when Winc is in Chinese, English otherwise.
+## Repository layout
 
-## Features
+The repository follows the [Winc plugin specification](https://github.com/DEEIX-AI/winc-registry/blob/main/docs/plugins/README.zh-CN.md):
+one plugin directory under `plugins/`, with the manifest, READMEs, license, locales, icons, source
+and Cargo manifest of the plugin in that directory.
 
-- **Projects sidebar**: projects are grouped by `group`; each row shows the alias, the SSH host,
-  and its tags. The project matching the folder open in the window is marked with `•`.
-- **Save the current folder**: when the window shows a folder that is not in the list yet, the
-  sidebar offers **+ Save Current Folder as Project**. A dialog asks for an alias, pre-filled with
-  the last path segment.
-- **Open**: select a project to see a detail card with **Open in New Window** and
-  **Open in Current Window**. Both reuse Winc's own folder opening flow.
-- **Quick Switch**: press `Ctrl+Alt+P` or click the project name in the status bar to pick a project
-  from a searchable list. The open mode is controlled by the *Open mode of Quick Switch* setting
-  (`newWindow` by default, or `currentWindow`).
-- **Edit `projects.json` / Refresh**: the **Edit projects.json** button opens the data file in a
-  text buffer; the **Refresh** button reloads it after you save your changes.
-- **Tolerant parsing**: missing aliases, comma-separated tags, unknown fields (kept on write) and a
-  few shorthand forms are all accepted, so the file is easy to edit by hand. Invalid JSON or invalid
-  entries are listed in the sidebar with the entry number, and nothing is overwritten until the file
-  is fixed.
-
-## Data file
-
-| System  | Path                                                                |
-| ------- | ------------------------------------------------------------------- |
-| Windows | `%APPDATA%\winc-projects-manager\projects.json`                     |
-| macOS   | `~/Library/Application Support/winc-projects-manager/projects.json` |
-| Linux   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json` (or `~/.config/...`) |
-
-Set the environment variable `WINC_PROJECTS_DATA` to use another file (useful for development).
-
-### Format
-
-```json
-{
-  "version": 1,
-  "projects": [
-    {
-      "alias": "gateway",
-      "group": "Work",
-      "tags": ["linux", "ssh"],
-      "remote": { "host": "me@build", "path": "/home/me/gateway" }
-    },
-    {
-      "alias": "local-project",
-      "group": "Work",
-      "tags": ["c++"],
-      "path": "C:/work/demo"
-    },
-    {
-      "path": "C:/work/scratch"
-    }
-  ]
-}
+```text
+.
+├── Cargo.toml / Cargo.lock        # Cargo workspace and lockfile
+├── README.md / README.zh-CN.md    # Repository overview (this file)
+├── LICENSE                        # Repository license (MIT)
+├── .github/workflows/native.yml   # Checks, native builds and GitHub Release
+├── docs/                          # Design and protocol notes
+├── scripts/binaries.py            # Writes main.binaries after a release
+├── tools/mock_winc.py             # Protocol smoke test against a mock host
+└── plugins/
+    └── winc-projects-manager/     # Registered plugin directory (source.path)
+        ├── plugin.json
+        ├── README.md / README.zh-CN.md
+        ├── LICENSE
+        ├── CHANGELOG.md
+        ├── Cargo.toml
+        ├── locales/
+        ├── icons/
+        ├── src/
+        └── .winc-bin/             # Local build output for development (not committed)
 ```
 
-- `path`: absolute local path (use forward slashes or escaped backslashes). Required for local
-  projects.
-- `remote`: SSH location, either `{ "host": "user@host", "path": "/abs/path" }` or just the host
-  string `"user@host"` together with a top-level `path` that starts with `/`. `..` is not allowed.
-  A project has either `path` or `remote`, not both.
-- `alias`: optional; defaults to the last path segment.
-- `group`: optional string; projects without one are listed in a separate ungrouped group at the
-  end. Groups appear in the order they first appear in the file.
-- `tags`: optional array of strings, or a comma-separated string (ASCII comma or full-width comma).
-  Duplicates and surrounding spaces are removed.
-- Any other field on a project or at the top level is kept when the plugin writes the file.
-- A top-level array of projects is also accepted. Projects with the same location are deduplicated
-  (the first one wins). Local paths are compared after normalizing slashes and, on Windows, case.
+The plugin id is `zhengqiaowang.winc-projects-manager`. The display name and repository name are
+`winc-projects-manager`.
 
-When the plugin saves a project it writes `projects.json.tmp`, copies the old file to
-`projects.json.bak`, and then replaces `projects.json`.
+## Requirements
 
-## Permissions
+- [Winc](https://winc.si) 0.4.0 or newer with v1 plugin support.
+- Rust stable (rustfmt and clippy) to build from source.
+- Python 3 to run the optional mock-host smoke test and `scripts/binaries.py`.
 
-- `projects`: open folders through `winc/openFolder`, which also allows opening a project from
-  another SSH host.
-- `file` with scope `all`: read and write `projects.json`, and open it in the editor.
+The plugin itself needs no other programs.
 
-## Settings
+## Build and test
 
-- **Open mode of Quick Switch** (`defaultOpenMode`): `newWindow` (default) or `currentWindow`.
-  Applies to Quick Switch only; the two buttons in the sidebar always choose explicitly.
-
-## Language
-
-The plugin ships Simplified Chinese and English. Winc picks the plugin name, page title and setting
-labels from `locales/zh-CN.json` and `locales/en-US.json`; the sidebar, dialogs, status bar item and
-notifications read the `locale` sent with `winc/initialize`, so they match Winc's interface language.
-Changing the language of a running Winc takes effect for the plugin after Winc reloads or restarts
-it.
-
-## Build
-
-Run in the repository root (the plugin folder):
+Run from the repository root:
 
 ```sh
-cargo test
-cargo build --release
-mkdir -p .winc-bin
-cp target/release/winc-projects-manager .winc-bin/
-# Windows (PowerShell): Copy-Item target\release\winc-projects-manager.exe .winc-bin\
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p winc-projects-manager
 ```
 
-Then in Winc: **Settings > Plugins > Add Plugin > Load Development Plugin** and pick this repository
-folder.
+The release binary is `target/release/winc-projects-manager` (Windows:
+`target\release\winc-projects-manager.exe`).
 
-An optional protocol smoke test (after building into `.winc-bin`) runs with
-`python tools/mock_winc.py`.
+For development, copy the binary into the plugin directory and load that folder as a development
+plugin in Winc:
+
+```sh
+mkdir -p plugins/winc-projects-manager/.winc-bin
+cp target/release/winc-projects-manager plugins/winc-projects-manager/.winc-bin/
+# Windows (PowerShell):
+# Copy-Item target\release\winc-projects-manager.exe plugins\winc-projects-manager\.winc-bin\
+python tools/mock_winc.py
+winc plugin check plugins/winc-projects-manager
+```
+
+In Winc choose **Settings > Plugins > Add Plugin > Load Development Plugin** and pick
+`plugins/winc-projects-manager`.
 
 `winc plugin pack` includes the manifest, locales, README/CHANGELOG/LICENSE and files referenced by
-the manifest, but never hidden folders, so `.winc-bin/` is not packed. The folder works as a
-development plugin as is; a distributed package needs platform binaries published through
-`main.binaries`.
+the manifest, but never hidden folders, so `.winc-bin/` is not packed. Registry installs use the
+prebuilt archives listed in `main.binaries` instead.
+
+## Release
+
+The plugin is a code plugin, so its manifest must list prebuilt ZIP archives for every supported
+platform and architecture in `main.binaries`. The [Native workflow](.github/workflows/native.yml)
+builds them from this source and publishes a GitHub Release.
+
+1. Update `version` in `plugins/winc-projects-manager/plugin.json` and
+   `plugins/winc-projects-manager/Cargo.toml`, and add the release note to `CHANGELOG.md`. Commit and
+   push to `main`.
+2. Tag the commit and push the tag (`git tag v0.1.0 && git push origin v0.1.0`), or run the **Native**
+   workflow manually with the tag as input. The workflow runs checks, builds
+   `winc-projects-manager-<os>-<arch>.zip` for macOS, Linux and Windows on arm64 and x64, and creates
+   the GitHub Release with those archives.
+3. With the GitHub CLI authenticated, write the archive URLs, sizes and SHA-256 digests into the
+   manifest:
+
+   ```sh
+   python3 -I scripts/binaries.py v0.1.0
+   git add plugins/winc-projects-manager/plugin.json
+   git commit -m "Add binaries for v0.1.0"
+   ```
+
+   The script reads the release assets and rewrites only `main.binaries`; it writes nothing if any of
+   the six archives is missing.
+4. Register the plugin in [winc-registry](https://github.com/DEEIX-AI/winc-registry) by adding
+   `plugins/zhengqiaowang.winc-projects-manager.toml` with `repository = "ZhengqiaoWang/winc-projects-manager"`,
+   `path = "plugins/winc-projects-manager"`, the version, the latest commit SHA and author credits,
+   and link the workflow run in the pull request.
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE) and [plugins/winc-projects-manager/LICENSE](plugins/winc-projects-manager/LICENSE).
