@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Build Windows targets with `-C target-feature=+crt-static` through `.cargo/config.toml`, so the
   executable no longer depends on `VCRUNTIME140.dll`.
