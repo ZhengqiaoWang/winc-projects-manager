@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Handwritten remote (SSH) projects must have their folder opened in Winc once before they can be
+  opened from this plugin; the `-32006` error message now explains this, and the README documents
+  the prerequisite.
+- Duplicate locations in `projects.json` are now reported as a parsing error with both entry
+  numbers instead of silently dropping the second entry's alias, group and tags on save.
+
 ## 0.1.1
 
 - Build Windows targets with `-C target-feature=+crt-static` through `.cargo/config.toml`, so the

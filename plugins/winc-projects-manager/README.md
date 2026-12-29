@@ -36,9 +36,17 @@ when Winc is in Chinese, English otherwise.
 - **Edit `projects.json` / Refresh**: the **Edit projects.json** button opens the data file in a
   text buffer; the **Refresh** button reloads it after you save your changes.
 - **Tolerant parsing**: missing aliases, comma-separated tags, unknown fields (kept on write) and a
-  few shorthand forms are all accepted, so the file is easy to edit by hand. Invalid JSON or invalid
-  entries are listed in the sidebar with the entry number, and nothing is overwritten until the file
-  is fixed.
+  few shorthand forms are all accepted, so the file is easy to edit by hand. Invalid JSON, invalid
+  entries or duplicate locations are listed in the sidebar with the entry number, and nothing is
+  overwritten until the file is fixed.
+
+## Remote projects
+
+A remote (SSH) project added by hand in `projects.json` can only be opened after that folder has
+been opened in Winc at least once, so Winc has an existing connection to that SSH host. Until then
+`winc/openFolder` refuses the request and the plugin reports that the SSH host is unavailable or
+not connected yet, with a hint to open the remote folder in Winc first. Open it once through Winc's
+own folder-opening flow, then use the projects sidebar or Quick Switch to reopen it.
 
 ## Data file
 
@@ -85,8 +93,11 @@ Set the environment variable `WINC_PROJECTS_DATA` to use another file (useful fo
 - `tags`: optional array of strings, or a comma-separated string (ASCII comma or full-width comma).
   Duplicates and surrounding spaces are removed.
 - Any other field on a project or at the top level is kept when the plugin writes the file.
-- A top-level array of projects is also accepted. Projects with the same location are deduplicated
-  (the first one wins). Local paths are compared after normalizing slashes and, on Windows, case.
+- A top-level array of projects is also accepted. Each location must appear at most once: duplicate
+  locations are reported as an error with both entry numbers, and the file is not overwritten until
+  you merge or delete the duplicate manually. This protects the alias, group and tags of the second
+  entry from being silently dropped on save. Local paths are compared after normalizing slashes
+  and, on Windows, case.
 
 When the plugin saves a project it writes `projects.json.tmp`, copies the old file to
 `projects.json.bak`, and then replaces `projects.json`.

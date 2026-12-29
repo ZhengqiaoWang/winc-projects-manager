@@ -611,8 +611,8 @@ fn open_error(error: &RpcError, lang: Lang) -> String {
             .to_string(),
         -32006 => lang
             .pick(
-                "SSH 主机不可用或无法连接",
-                "The SSH host is unavailable or cannot be reached",
+                "SSH 主机不可用或尚未连接：若是手工添加的远端项目，请先在 Winc 中打开一次该远端文件夹，再打开此项目",
+                "The SSH host is unavailable or not connected yet: for a remote project added by hand, open that remote folder once in Winc first, then try again",
             )
             .to_string(),
         -32007 => lang
@@ -700,12 +700,15 @@ mod tests {
     fn maps_open_folder_errors() {
         assert!(open_error(&rpc_error(-32004, "x"), Lang::Zh).contains("超时"));
         assert!(open_error(&rpc_error(-32006, "x"), Lang::Zh).contains("SSH"));
+        assert!(open_error(&rpc_error(-32006, "x"), Lang::Zh).contains("先在 Winc 中打开一次"));
         assert!(open_error(&rpc_error(-32007, "x"), Lang::Zh).contains("文件夹"));
         assert!(open_error(&rpc_error(-32010, "x"), Lang::Zh).contains("权限"));
         assert!(open_error(&rpc_error(-1, "boom"), Lang::Zh).contains("boom"));
 
         assert!(open_error(&rpc_error(-32004, "x"), Lang::En).contains("timed out"));
         assert!(open_error(&rpc_error(-32006, "x"), Lang::En).contains("SSH"));
+        assert!(open_error(&rpc_error(-32006, "x"), Lang::En)
+            .contains("open that remote folder once in Winc first"));
         assert!(open_error(&rpc_error(-32007, "x"), Lang::En).contains("folder"));
         assert!(open_error(&rpc_error(-32010, "x"), Lang::En).contains("Permission"));
         assert!(open_error(&rpc_error(-1, "boom"), Lang::En).contains("Open failed (-1): boom"));

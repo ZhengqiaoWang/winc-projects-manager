@@ -6,7 +6,7 @@
 use crate::i18n::{tr, Lang};
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 
 pub const VERSION: u32 = 1;
@@ -18,7 +18,7 @@ pub enum Location {
 }
 
 impl Location {
-    /// 用于去重、匹配当前工作区和生成稳定 tree 项 id 的键。
+    /// 用于检测位置重复、匹配当前工作区和生成稳定 tree 项 id 的键。
     pub fn key(&self) -> String {
         match self {
             Location::Local { path } => format!("local:{}", normalize_local(path)),
@@ -397,13 +397,24 @@ fn parse_project(value: &Value, index: usize, lang: Lang) -> Result<Project, Str
 
 fn parse_projects(items: &[Value], lang: Lang) -> Result<Vec<Project>, String> {
     let mut projects = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
     for (index, item) in items.iter().enumerate() {
-        let project = parse_project(item, index + 1, lang)?;
-        // 同一位置只保留第一条，避免手写重复。
-        if seen.insert(project.location.key()) {
-            projects.push(project);
+        let number = index + 1;
+        let project = parse_project(item, number, lang)?;
+        let key = project.location.key();
+        // 同位置重复时报错而不是静默丢弃，避免保存时连带删掉第二条项目的别名、分组与标签。
+        if let Some(&first) = seen.get(&key) {
+            return Err(tr!(
+                lang,
+                "第 {number} 个项目与第 {first} 个项目位置重复（{location}）：请手动合并或删除重复条目，避免保存时丢失别名、分组或标签",
+                "Project {number} has the same location as project {first} ({location}): merge or remove the duplicate manually to avoid losing its alias, group or tags on save",
+                number = number,
+                first = first,
+                location = project.location.display()
+            ));
         }
+        seen.insert(key, number);
+        projects.push(project);
     }
     Ok(projects)
 }
@@ -616,10 +627,10 @@ mod tests {
     }
 
     #[test]
-    fn dedupes_by_location_and_keeps_first() {
+    fn rejects_duplicate_locations_with_index() {
         let first =
             test_support::native_slashes(&format!("{}Work/Proj/", test_support::LOCAL_ROOT));
-        let doc = parse(&format!(
+        let json = format!(
             r#"{{"projects":[
                 {{"alias":"a","path":{}}},
                 {{"alias":"b","path":{}}},
@@ -628,10 +639,20 @@ mod tests {
             to_string(&first).expect("serialize"),
             test_support::local_path_json("Work/Proj"),
             test_support::local_path_json("Work/Other"),
-        ))
-        .expect("parse");
-        let aliases: Vec<&str> = doc.projects.iter().map(|p| p.alias.as_str()).collect();
-        assert_eq!(aliases, vec!["a", "c"]);
+        );
+        let shown = test_support::local_path("Work/Proj");
+        let zh = Doc::parse(&json, Lang::Zh).unwrap_err();
+        assert!(zh.contains("第 2 个项目与第 1 个项目位置重复"), "{zh}");
+        assert!(zh.contains("合并或删除"), "{zh}");
+        assert!(zh.contains(&shown), "{zh}");
+
+        let en = Doc::parse(&json, Lang::En).unwrap_err();
+        assert!(
+            en.contains("Project 2 has the same location as project 1"),
+            "{en}"
+        );
+        assert!(en.contains("merge or remove the duplicate"), "{en}");
+        assert!(en.contains(&shown), "{en}");
     }
 
     #[test]

@@ -18,7 +18,7 @@
 
 | 编号 | 功能 | 实现 |
 | --- | --- | --- |
-| F1 | 保存当前文件夹为项目 | `winc/showInput` 询问别名（默认取路径末段）；按位置去重；先写 `.tmp`、备份 `.bak` 再替换 |
+| F1 | 保存当前文件夹为项目 | `winc/showInput` 询问别名（默认取路径末段）；按位置检查是否已存在；先写 `.tmp`、备份 `.bak` 再替换 |
 | F2 | 侧边栏项目树 | `tree` 节点按 `group` 分组，组内按文件顺序；当前项目前加 `• `；行内 `detail` 显示 SSH 主机与标签；图标 `icons/project.svg` / `icons/project-remote.svg` |
 | F3 | 选中详情卡 | 选中项目后显示别名、位置、分组、标签，以及 `新窗口打开`、`当前窗口打开` 两个按钮 |
 | F4 | 快速切换 | `Ctrl+Alt+P` 或点击状态栏当前项目 → `winc/showPick`（可过滤）→ 按设置 `defaultOpenMode` 打开 |
@@ -66,7 +66,7 @@
 - `tags` 可为字符串数组，或用 `,`/`，` 分隔的字符串；自动 trim、去重。
 - `remote` 可为 `{host, path}`，也可写成主机名字符串加顶层 `path`；`remote.path` 必须以 `/` 开头且不含 `..`。
 - 本地 `path` 必须是绝对路径（`Path::is_absolute`）。
-- 位置比较键：本地归一化（`\`→`/`、去尾 `/`、Windows 忽略大小写）；SSH 区分大小写。同位置只保留第一条。
+- 位置比较键：本地归一化（`\`→`/`、去尾 `/`、Windows 忽略大小写）；SSH 区分大小写。同一位置只能出现一次：重复时报解析错误（带两个条目序号与位置），修正前不写回，避免保存时连带删掉第二条项目的别名、分组与标签。
 - 未知字段（项目级与顶层）在 `extra` 中保留，写回时原样输出。
 
 写入：`projects.json.tmp` → 若目标存在复制为 `projects.json.bak` → `rename` 替换。解析失败时绝不写回。
@@ -153,14 +153,15 @@ winc-projects-manager/                  # 仓库根目录
 2. 重新读取文件；有错误或无 workspace 则提示并返回。
 3. 位置已存在 → 选中该项并提示「项目已存在：别名」。
 4. `showInput` 获取别名；取消返回；空串用默认别名。
-5. 弹窗后重新读取文件（避免覆盖其他窗口/手工修改），再次去重。
+5. 弹窗后重新读取文件（避免覆盖其他窗口/手工修改），再次检查是否已存在。
 6. 追加项目并保存；失败回滚内存；成功选中、提示、更新状态栏、重绘。
 
 ### 7.2 打开项目
 
 - 选中项为项目时显示详情卡；`open_new`/`open_current` 分别传 `newWindow: true/false`。
 - 本地：`{"path": "...", "newWindow": bool}`；远端：`{"remote": {"host","path"}, "newWindow": bool}`。
-- 错误码映射为可读的中文或英文提示（随界面语言）。
+- 错误码映射为可读的中文或英文提示（随界面语言）；`-32006` 说明手工添加的远端项目需先由 Winc 打开过该远端文件夹一次以建立 SSH 连接。
+- 手工写入的远端项目只有在该 SSH 主机/文件夹已被 Winc 打开过一次后才能由此打开，否则 Winc 拒绝并返回 `-32006`。
 
 ### 7.3 快速切换
 
@@ -178,7 +179,7 @@ winc-projects-manager/                  # 仓库根目录
 
 ## 8. 验证
 
-- `cargo test --workspace`：30 个单元测试（解析、中英文错误定位、去重、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
+- `cargo test --workspace`：30 个单元测试（解析、中英文错误定位、重复位置报错、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
 - `cargo clippy --workspace --all-targets -- -D warnings`：0 警告；`cargo fmt --all --check` 通过。
 - `winc.exe plugin check plugins/winc-projects-manager`：0 errors, 0 warnings。
 - `python tools/mock_winc.py`（插件二进制位于 `plugins/winc-projects-manager/.winc-bin/`）：中文场景覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目；英文场景（`locale: "en-US"`）覆盖状态栏 `Project: …`、顶栏 `Current: …`、`Edit projects.json`/`Refresh`、`Ungrouped`、详情卡 `Location:`/`Group: … · Tags:`/`Open in New Window`、`showPick` 的 `Open Project` 与说明、`Save Current Folder as Project` 保存流程、`Reloaded projects.json` 以及损坏文件的 `Failed to parse projects.json` + `JSON syntax error`，全部通过。
@@ -226,3 +227,8 @@ v0.6（按 winc-registry 评审意见调整）：
 - Windows 静态链接 C 运行时：新增 `.cargo/config.toml`，为 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc` 设置 `-C target-feature=+crt-static`，生成的 exe 不依赖 `VCRUNTIME140.dll`（本地 `objdump -p` 已确认无 `VCRUNTIME140.dll` / `api-ms-win-crt-*` 导入）。
 - v0.1.0 的压缩包保持原样，不再重新构建或替换；静态 C 运行时与发布保护从下一个版本开始生效。
 - 注册文件（winc-registry PR #130）的固定提交改为 `1e60e199ce77c47c52d0d2e796d422843f70871c`：该提交的 `main.binaries` 含 `windows-arm64`，四个目标的 `sha256`/`size` 与 v0.1.0 Release 附件逐一核对一致；`9e7f6a9` 缺少 `windows-arm64` 且校验值不匹配。
+
+v0.7（走查反馈）：
+
+- 手工添加的远端项目需先由 Winc 打开过该远端文件夹一次才能打开；`-32006` 错误提示与插件 README 说明该前提。
+- `projects.json` 中位置重复的条目改为报解析错误（带两个条目序号与位置），不再静默丢弃第二条，避免保存时连带丢失其别名、分组与标签。
