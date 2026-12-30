@@ -1,5 +1,7 @@
 //! winc-projects-manager：Winc Code 插件的主进程，事件循环与各交互流程。
 
+#[cfg(test)]
+mod app_tests;
 mod i18n;
 mod model;
 mod recent;
@@ -15,16 +17,16 @@ use crate::model::{
     Project,
 };
 use crate::recent::{parse_recent, RecentProject};
-use crate::rpc::{Rpc, RpcError};
+use crate::rpc::{Channel, Rpc, RpcError};
 use crate::ui::{
     clip_chars, current_project, switch_detail, View, BTN_EDIT, BTN_OPEN_CURRENT, BTN_OPEN_NEW,
-    BTN_RELOAD, BTN_SAVE, FILTER_ID, PAGE, RECENT_TREE_ID, STATUS_ID, TREE_ID,
+    BTN_RELOAD, BTN_SAVE, BTN_TOGGLE_RECENT, FILTER_ID, PAGE, RECENT_TREE_ID, STATUS_ID, TREE_ID,
 };
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
-struct App {
-    rpc: Rpc,
+struct App<C: Channel> {
+    rpc: C,
     lang: Lang,
     data_path: PathBuf,
     doc: Doc,
@@ -35,15 +37,23 @@ struct App {
     recent: Vec<RecentProject>,
     /// 侧边栏搜索关键词。
     filter: String,
+    /// 「Winc 最近项目」区块是否已折叠。
+    recent_collapsed: bool,
     /// 当前在 tree 中选中的项 id（项目或分组）。
     selected: Option<String>,
     page_open: bool,
 }
 
-impl App {
+impl App<Rpc> {
     fn new() -> Self {
+        Self::with_channel(Rpc::new())
+    }
+}
+
+impl<C: Channel> App<C> {
+    fn with_channel(rpc: C) -> Self {
         Self {
-            rpc: Rpc::new(),
+            rpc,
             lang: Lang::En,
             data_path: store::data_path(),
             doc: Doc::default(),
@@ -52,6 +62,7 @@ impl App {
             default_new_window: true,
             recent: Vec::new(),
             filter: String::new(),
+            recent_collapsed: false,
             selected: None,
             page_open: false,
         }
@@ -145,6 +156,7 @@ impl App {
             projects: &self.doc.projects,
             recent: &self.recent,
             filter: &self.filter,
+            recent_collapsed: self.recent_collapsed,
             workspace: self.workspace.as_ref(),
             selected: self.selected.as_deref(),
             error: self.data_error.as_deref(),
@@ -181,6 +193,7 @@ impl App {
             }
             "winc/projectsChanged" => {
                 self.recent = parse_recent(&params);
+                self.prune_selection();
                 self.render_if_open();
             }
             "winc/input" => self.on_input(&params),
@@ -252,6 +265,10 @@ impl App {
             BTN_OPEN_CURRENT => self.on_open_selected(false),
             BTN_EDIT => self.on_edit_data(),
             BTN_RELOAD => self.on_reload_clicked(),
+            BTN_TOGGLE_RECENT => {
+                self.recent_collapsed = !self.recent_collapsed;
+                self.render_if_open();
+            }
             RECENT_TREE_ID => self.on_recent_click(params),
             _ => {}
         }
@@ -649,12 +666,7 @@ impl App {
                 self.open_project(&project, self.default_new_window);
             }
             Err(error) => {
-                self.notify_error(&tr!(
-                    self.lang,
-                    "无法打开项目列表：{message}",
-                    "Cannot open the project list: {message}",
-                    message = error.message
-                ));
+                self.notify_error(&pick_error(&error, self.lang));
             }
         }
     }
@@ -667,6 +679,31 @@ fn parse_default_new_window(settings: Option<&Value>) -> bool {
             .and_then(Value::as_str),
         Some("currentWindow")
     )
+}
+
+/// `winc/showPick` 的错误说明：宿主对弹窗类请求要求 5 秒内一次性用户操作授权，
+/// 超时时给出可操作的重试提示，而不是直接展示宿主的技术性规则文本。
+fn pick_error(error: &RpcError, lang: Lang) -> String {
+    match error.code {
+        -32004 => lang
+            .pick(
+                "快捷切换响应超时，请再按一次 Ctrl+Alt+P",
+                "Quick Switch timed out; press Ctrl+Alt+P again",
+            )
+            .to_string(),
+        -32008 => lang
+            .pick(
+                "已有选择面板打开，请先关闭后再切换项目",
+                "A picker is already open; close it before switching projects",
+            )
+            .to_string(),
+        _ => tr!(
+            lang,
+            "无法打开项目列表：{message}",
+            "Cannot open the project list: {message}",
+            message = error.message
+        ),
+    }
 }
 
 fn open_error(error: &RpcError, lang: Lang) -> String {
@@ -784,5 +821,25 @@ mod tests {
         assert!(open_error(&rpc_error(-32010, "x"), Lang::En).contains("Permission"));
         assert!(open_error(&rpc_error(-1, "boom"), Lang::En).contains("Open failed (-1): boom"));
         assert!(!open_error(&rpc_error(-32004, "x"), Lang::En).contains("超时"));
+    }
+
+    #[test]
+    fn maps_pick_errors() {
+        let timeout = rpc_error(
+            -32004,
+            "winc/showPick 只在点击插件、运行动作或打开其页面之后的 5 秒内有效，且只能用一次",
+        );
+        assert!(pick_error(&timeout, Lang::Zh).contains("再按一次 Ctrl+Alt+P"));
+        assert!(!pick_error(&timeout, Lang::Zh).contains("5 秒内有效"));
+        assert!(pick_error(&timeout, Lang::En).contains("press Ctrl+Alt+P again"));
+        assert!(!pick_error(&timeout, Lang::En).contains("5 seconds"));
+
+        let busy = rpc_error(-32008, "busy");
+        assert!(pick_error(&busy, Lang::Zh).contains("请先关闭"));
+        assert!(pick_error(&busy, Lang::En).contains("close it before"));
+
+        assert!(pick_error(&rpc_error(-1, "boom"), Lang::Zh).contains("无法打开项目列表：boom"));
+        assert!(pick_error(&rpc_error(-1, "boom"), Lang::En)
+            .contains("Cannot open the project list: boom"));
     }
 }

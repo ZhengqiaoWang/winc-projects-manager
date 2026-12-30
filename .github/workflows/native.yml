@@ -36,10 +36,25 @@ jobs:
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
+      - name: Check consistency
+        if: runner.os == 'Linux'
+        run: python3 -I scripts/check.py
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace --no-fail-fast
+      - name: Build test binary
+        run: cargo build --locked -p winc-projects-manager
+      - name: Mock host smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export WINC_PROJECTS_EXE="target/debug/winc-projects-manager.exe"
+            python tools/mock_winc.py
+          else
+            export WINC_PROJECTS_EXE="target/debug/winc-projects-manager"
+            python3 tools/mock_winc.py
+          fi
 
   tag:
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'

@@ -11,11 +11,16 @@
   unsaved recent projects also appear in Quick Switch.
 - Pin the project detail card above the scrolling project lists so its information and open buttons
   stay visible regardless of how many projects are listed.
+- Make the "Winc Recent Projects" section collapsible with an arrow header, and move the
+  `projects.json` editing hint and the unsaved-recent-note into hover tooltips to save vertical space.
 - Handwritten remote (SSH) projects must have their folder opened in Winc once before they can be
   opened from this plugin; the `-32006` error message now explains this, and the README documents
   the prerequisite.
 - Duplicate locations in `projects.json` are now reported as a parsing error with both entry
   numbers instead of silently dropping the second entry's alias, group and tags on save.
+- Quick Switch discards queued shortcut triggers that have outlived Winc's 5-second one-time
+  interaction window, and translates `-32004` / `-32008` from `winc/showPick` into an actionable
+  retry message instead of showing the host's technical error text.
 
 ## 0.1.1
 

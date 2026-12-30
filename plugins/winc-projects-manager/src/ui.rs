@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 pub const PAGE: &str = "projects";
 pub const TREE_ID: &str = "tree.main";
 pub const RECENT_TREE_ID: &str = "tree.recent";
+pub const BTN_TOGGLE_RECENT: &str = "toggle_recent";
 pub const LIST_ID: &str = "lists";
 pub const FILTER_ID: &str = "filter";
 pub const STATUS_ID: &str = "current";
@@ -24,6 +25,7 @@ pub struct View<'a> {
     pub projects: &'a [Project],
     pub recent: &'a [RecentProject],
     pub filter: &'a str,
+    pub recent_collapsed: bool,
     pub workspace: Option<&'a Location>,
     pub selected: Option<&'a str>,
     pub error: Option<&'a str>,
@@ -92,7 +94,21 @@ pub fn switch_detail(project: &Project, lang: Lang) -> String {
     clip_chars(&parts.join(" · "), 200)
 }
 
-fn project_item(project: &Project, current_key: Option<&str>) -> Value {
+fn edit_tip(lang: Lang) -> &'static str {
+    lang.pick(
+        "别名、分组和标签可在 projects.json 中直接修改。",
+        "Edit projects.json directly to change the alias, group and tags.",
+    )
+}
+
+fn recent_tip(lang: Lang) -> &'static str {
+    lang.pick(
+        "来自 Winc 最近项目，不会自动写入 projects.json。",
+        "From recent projects in Winc; not added to projects.json automatically.",
+    )
+}
+
+fn project_item(project: &Project, current_key: Option<&str>, lang: Lang) -> Value {
     let key = project.location.key();
     let is_current = current_key == Some(key.as_str());
     let text = if is_current {
@@ -115,7 +131,8 @@ fn project_item(project: &Project, current_key: Option<&str>) -> Value {
     let mut item = json!({
         "id": project_item_id(project),
         "text": text,
-        "icon": icon
+        "icon": icon,
+        "tooltip": edit_tip(lang)
     });
     if !details.is_empty() {
         item["detail"] = json!(details.join(" · "));
@@ -258,6 +275,7 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                 "type": "button",
                 "id": BTN_EDIT,
                 "text": lang.pick("编辑 projects.json", "Edit projects.json"),
+                "tooltip": edit_tip(lang),
                 "subtle": true
             },
             {
@@ -361,14 +379,6 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                             tags = tags
                         )
                     }),
-                    json!({
-                        "type": "text",
-                        "text": lang.pick(
-                            "别名、分组和标签可在 projects.json 中直接修改。",
-                            "Edit projects.json directly to change the alias, group and tags."
-                        ),
-                        "muted": true
-                    }),
                 ],
             ));
         } else if let Some(recent) = filtered_recent
@@ -394,14 +404,6 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                     json!({
                         "type": "text",
                         "text": tr!(lang, "状态：{status}", "Status: {status}", status = status)
-                    }),
-                    json!({
-                        "type": "text",
-                        "text": lang.pick(
-                            "来自 Winc 最近项目，不会自动写入 projects.json。",
-                            "From recent projects in Winc; not added to projects.json automatically."
-                        ),
-                        "muted": true
                     }),
                 ],
             ));
@@ -437,7 +439,7 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                 let children: Vec<Value> = group
                     .projects
                     .iter()
-                    .map(|project| project_item(project, current_key.as_deref()))
+                    .map(|project| project_item(project, current_key.as_deref(), lang))
                     .collect();
                 json!({
                     "id": group_item_id(group.name.as_deref()),
@@ -484,23 +486,34 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                 "id": recent_item_id(&recent.location),
                 "text": text,
                 "detail": format!("{} · {}", recent.location.display(), recent_status(recent, saved, is_current, lang)),
-                "icon": icon
+                "icon": icon,
+                "tooltip": recent_tip(lang)
             })
         })
         .collect();
     if !recent_items.is_empty() {
         list_nodes.push(json!({"type": "separator"}));
+        let arrow = if view.recent_collapsed { "▸" } else { "▾" };
         list_nodes.push(json!({
-            "type": "text",
-            "text": lang.pick("Winc 最近项目", "Recent in Winc"),
-            "muted": true
+            "type": "button",
+            "id": BTN_TOGGLE_RECENT,
+            "text": tr!(
+                lang,
+                "{arrow} Winc 最近项目（{count}）",
+                "{arrow} Recent in Winc ({count})",
+                arrow = arrow,
+                count = recent_items.len()
+            ),
+            "subtle": true
         }));
-        list_nodes.push(json!({
-            "type": "tree",
-            "id": RECENT_TREE_ID,
-            "selected": recent_selected,
-            "items": recent_items
-        }));
+        if !view.recent_collapsed {
+            list_nodes.push(json!({
+                "type": "tree",
+                "id": RECENT_TREE_ID,
+                "selected": recent_selected,
+                "items": recent_items
+            }));
+        }
     }
 
     nodes.push(json!({
@@ -565,6 +578,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: Some(&workspace),
             selected: None,
@@ -598,6 +612,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: Some(&workspace),
             selected: None,
@@ -613,6 +628,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -631,6 +647,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: Some(&id),
@@ -655,6 +672,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: Some(&group_id),
@@ -671,6 +689,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: Some("p:gone"),
@@ -686,6 +705,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &[],
             workspace: None,
             selected: None,
@@ -706,6 +726,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: Some(&workspace),
             selected: None,
@@ -727,6 +748,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -762,6 +784,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: Some(&Location::Local {
                 path: test_support::local_path("work/other"),
@@ -785,12 +808,19 @@ mod tests {
             "{json}"
         );
         assert!(json.contains("Group: 工作 · Tags: c++"), "{json}");
-        assert!(json.contains("Edit projects.json directly"), "{json}");
+        assert_eq!(
+            find_node(&nodes, BTN_EDIT).unwrap()["tooltip"],
+            edit_tip(Lang::En)
+        );
+        assert!(!serde_json::to_string(find_node(&nodes, "detail").unwrap())
+            .unwrap()
+            .contains("Edit projects.json directly"));
         assert!(!json.contains("未分组"), "{json}");
 
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -803,6 +833,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -819,6 +850,7 @@ mod tests {
         let nodes = build_nodes(&View {
             recent: &[],
             filter: "",
+            recent_collapsed: false,
             projects: &[],
             workspace: None,
             selected: None,
@@ -863,6 +895,7 @@ mod tests {
                 projects: &doc.projects,
                 recent: &recent,
                 filter,
+                recent_collapsed: false,
                 workspace: None,
                 selected: None,
                 error: None,
@@ -906,6 +939,7 @@ mod tests {
             projects: &doc.projects,
             recent: &recent,
             filter: "no-such-project",
+            recent_collapsed: false,
             workspace: None,
             selected: Some(&id),
             error: None,
@@ -933,6 +967,7 @@ mod tests {
             projects: &doc.projects,
             recent: &recent,
             filter: "",
+            recent_collapsed: false,
             workspace: Some(&workspace),
             selected: None,
             error: None,
@@ -952,6 +987,7 @@ mod tests {
             projects: &doc.projects,
             recent: &recent,
             filter: "me@build",
+            recent_collapsed: false,
             workspace: None,
             selected: None,
             error: None,
@@ -966,6 +1002,48 @@ mod tests {
     }
 
     #[test]
+    fn recent_section_can_collapse() {
+        let doc = fixture();
+        let recent = recent_fixture();
+        let base = View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "",
+            recent_collapsed: false,
+            workspace: None,
+            selected: None,
+            error: None,
+            lang: Lang::Zh,
+        };
+        let open = build_nodes(&base);
+        assert_eq!(
+            find_node(&open, BTN_TOGGLE_RECENT).unwrap()["text"],
+            "▾ Winc 最近项目（2）"
+        );
+        assert!(find_node(&open, RECENT_TREE_ID).is_some());
+
+        let closed = build_nodes(&View {
+            recent_collapsed: true,
+            ..base
+        });
+        assert_eq!(
+            find_node(&closed, BTN_TOGGLE_RECENT).unwrap()["text"],
+            "▸ Winc 最近项目（2）"
+        );
+        assert!(find_node(&closed, RECENT_TREE_ID).is_none());
+
+        let en = build_nodes(&View {
+            recent_collapsed: true,
+            lang: Lang::En,
+            ..base
+        });
+        assert_eq!(
+            find_node(&en, BTN_TOGGLE_RECENT).unwrap()["text"],
+            "▸ Recent in Winc (2)"
+        );
+    }
+
+    #[test]
     fn detail_card_is_fixed_above_scrolling_lists() {
         let doc = fixture();
         let recent = recent_fixture();
@@ -974,6 +1052,7 @@ mod tests {
             projects: &doc.projects,
             recent: &recent,
             filter: "",
+            recent_collapsed: false,
             workspace: None,
             selected: Some(&id),
             error: None,
@@ -1003,6 +1082,7 @@ mod tests {
             projects: &doc.projects,
             recent: &recent,
             filter: "",
+            recent_collapsed: false,
             workspace: None,
             selected: Some(&id),
             error: None,
@@ -1013,15 +1093,24 @@ mod tests {
         assert!(text.contains("Server"), "{text}");
         assert!(text.contains("/srv/app"), "{text}");
         assert!(text.contains("状态：未保存"), "{text}");
-        assert!(text.contains("不会自动写入 projects.json"), "{text}");
+        assert!(!text.contains("不会自动写入 projects.json"), "{text}");
         assert!(text.contains(BTN_OPEN_NEW) && text.contains(BTN_OPEN_CURRENT));
-        assert_eq!(find_node(&nodes, RECENT_TREE_ID).unwrap()["selected"], id);
+        let recent_tree = find_node(&nodes, RECENT_TREE_ID).unwrap();
+        assert_eq!(recent_tree["selected"], id);
+        let recent_item = recent_tree["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap();
+        assert_eq!(recent_item["tooltip"], recent_tip(Lang::Zh));
         assert!(find_node(&nodes, TREE_ID).unwrap()["selected"].is_null());
 
         let nodes = build_nodes(&View {
             projects: &doc.projects,
             recent: &recent,
             filter: "",
+            recent_collapsed: false,
             workspace: None,
             selected: Some(&id),
             error: None,
@@ -1030,9 +1119,17 @@ mod tests {
         let text = serde_json::to_string(find_node(&nodes, "detail").unwrap()).unwrap();
         assert!(text.contains("Status: Not saved"), "{text}");
         assert!(
-            text.contains("not added to projects.json automatically"),
+            !text.contains("not added to projects.json automatically"),
             "{text}"
         );
+        let recent_tree = find_node(&nodes, RECENT_TREE_ID).unwrap();
+        let recent_item = recent_tree["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap();
+        assert_eq!(recent_item["tooltip"], recent_tip(Lang::En));
     }
 
     #[test]
@@ -1041,6 +1138,7 @@ mod tests {
             projects: &[],
             recent: &[],
             filter: "x",
+            recent_collapsed: false,
             workspace: None,
             selected: None,
             error: Some("broken"),

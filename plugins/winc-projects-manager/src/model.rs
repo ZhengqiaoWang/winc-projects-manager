@@ -808,4 +808,88 @@ mod tests {
         };
         assert_eq!(root.default_alias(), "me@build");
     }
+
+    #[test]
+    fn normalizes_local_paths_and_prefers_remote_in_host_location() {
+        assert_eq!(normalize_local("Work/Proj/"), normalize_local("Work\\Proj"));
+        assert_eq!(normalize_local("/"), "/");
+        if cfg!(windows) {
+            assert_eq!(
+                normalize_local("C:\\Work\\Proj\\"),
+                normalize_local("c:/work/proj")
+            );
+        }
+        assert_eq!(
+            Location::from_host(&serde_json::json!({
+                "path": "C:/ignored",
+                "remote": {"host": "me@build", "path": "/srv/app"}
+            })),
+            Some(Location::Remote {
+                host: "me@build".into(),
+                path: "/srv/app".into()
+            })
+        );
+        assert_eq!(
+            Location::from_host(&serde_json::json!({
+                "path": test_support::local_path("work/demo"),
+                "remote": {"host": "", "path": "/srv/app"}
+            })),
+            Some(Location::Local {
+                path: test_support::local_path("work/demo")
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_field_types_and_remote_paths() {
+        let cases = [
+            r#"{"projects":[{"alias":1,"path":"/work/a"}]}"#,
+            r#"{"projects":[{"group":[],"path":"/work/a"}]}"#,
+            r#"{"projects":[{"tags":123,"path":"/work/a"}]}"#,
+            r#"{"projects":[{"tags":["ok",1],"path":"/work/a"}]}"#,
+            r#"{"projects":[{"remote":true,"path":"/work/a"}]}"#,
+            r#"{"projects":[{"remote":"me@build"}]}"#,
+            r#"{"projects":[{"remote":"me@build","path":"relative"}]}"#,
+            r#"{"projects":[{"remote":{"host":"me@build","path":"/srv/../etc"}}]}"#,
+            r#"{"projects":[{"remote":{"host":"me@build","path":"/srv/app\u0000"}}]}"#,
+            r#"{"projects":[{"path":"/work/a\u0000"}]}"#,
+            r#"{"version":1.5,"projects":[]}"#,
+            r#"{"version":"1","projects":[]}"#,
+            r#"{"version":-1,"projects":[]}"#,
+            r#"{"projects":[42]}"#,
+            "123",
+        ];
+        for case in cases {
+            let zh = Doc::parse(case, Lang::Zh);
+            let en = Doc::parse(case, Lang::En);
+            assert!(zh.is_err(), "should reject {case}");
+            assert!(en.is_err(), "should reject {case} in English");
+            assert!(!en.unwrap_err().contains("第"), "English error for {case}");
+        }
+    }
+
+    #[test]
+    fn detects_duplicate_remote_and_normalized_local_paths() {
+        let remote = r#"{"projects":[
+            {"alias":"a","remote":{"host":"me@build","path":"/srv/app"}},
+            {"alias":"b","remote":{"host":"me@build","path":"/srv/app"}}
+        ]}"#;
+        assert!(Doc::parse(remote, Lang::Zh)
+            .unwrap_err()
+            .contains("第 2 个项目与第 1 个项目位置重复"));
+
+        let local =
+            test_support::native_slashes(&format!("{}Work/Proj/", test_support::LOCAL_ROOT));
+        let json = format!(
+            r#"{{"projects":[
+                {{"alias":"c","path":{}}},
+                {{"alias":"d","path":{}}}
+            ]}}"#,
+            to_string(&local).unwrap(),
+            test_support::local_path_json("Work/Proj")
+        );
+        assert!(Doc::parse(&json, Lang::En)
+            .unwrap_err()
+            .contains("Project 2 has the same location as project 1"));
+    }
 }

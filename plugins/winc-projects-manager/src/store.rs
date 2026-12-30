@@ -208,4 +208,44 @@ mod tests {
         assert!(!error.contains("语法错误"), "{error}");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
+
+    #[test]
+    fn invalid_utf8_reports_error_in_both_languages() {
+        let path = temp_file("utf8");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+        let zh = load(&path, Lang::Zh).unwrap_err();
+        let en = load(&path, Lang::En).unwrap_err();
+        assert!(zh.contains("UTF-8"), "{zh}");
+        assert!(en.contains("UTF-8"), "{en}");
+        assert!(!en.contains("不是有效的 UTF-8 文本"), "{en}");
+        assert_eq!(fs::read(&path).unwrap(), vec![0xff, 0xfe, 0x00]);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn save_reports_error_when_parent_is_a_file() {
+        let path = temp_file("parent-file");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let blocker = path.parent().unwrap().with_extension("blocker");
+        fs::write(&blocker, b"occupied").unwrap();
+        let nested = blocker.join("projects.json");
+        let zh = save(&nested, &Doc::default(), Lang::Zh).unwrap_err();
+        let en = save(&nested, &Doc::default(), Lang::En).unwrap_err();
+        assert!(zh.contains("无法创建目录"), "{zh}");
+        assert!(en.contains("Cannot create directory"), "{en}");
+        assert_eq!(fs::read(&blocker).unwrap(), b"occupied");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+        let _ = fs::remove_file(&blocker);
+    }
+
+    #[test]
+    fn ensure_exists_does_not_overwrite_existing_file() {
+        let path = temp_file("ensure-existing");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{ broken").unwrap();
+        ensure_exists(&path, Lang::Zh).expect("ensure");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ broken");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
 }

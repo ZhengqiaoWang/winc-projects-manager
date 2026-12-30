@@ -103,4 +103,44 @@ mod tests {
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].name, "demo");
     }
+
+    #[test]
+    fn tolerates_non_string_metadata_and_numeric_timestamps() {
+        let local = test_support::local_path("work/demo");
+        let value = json!({
+            "projects": [{
+                "path": local,
+                "remote": null,
+                "name": "   ",
+                "pinned": "yes",
+                "openedAt": 1700000000.0,
+                "window": 3.0
+            }]
+        });
+        let parsed = parse_recent(&value);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name, "demo");
+        assert!(!parsed[0].pinned);
+        assert_eq!(parsed[0].opened_at, Some(1700000000));
+        assert_eq!(parsed[0].window, Some(3));
+    }
+
+    #[test]
+    fn dedupes_normalized_local_and_remote_locations() {
+        let first =
+            test_support::native_slashes(&format!("{}Work/Proj/", test_support::LOCAL_ROOT));
+        let second = test_support::local_path("Work/Proj");
+        let value = json!({
+            "projects": [
+                {"path": first, "remote": null, "name": "first"},
+                {"path": second, "remote": null, "name": "second"},
+                {"path": null, "remote": {"host": "me@build", "path": "/srv/app"}, "name": "remote-1"},
+                {"path": null, "remote": {"host": "me@build", "path": "/srv/app"}, "name": "remote-2"}
+            ]
+        });
+        let parsed = parse_recent(&value);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].name, "first");
+        assert_eq!(parsed[1].name, "remote-1");
+    }
 }
