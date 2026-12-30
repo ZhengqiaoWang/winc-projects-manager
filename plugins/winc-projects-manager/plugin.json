@@ -26,24 +26,34 @@
     "files": ["icons/project.svg", "icons/project-remote.svg"],
     "binaries": {
       "linux-arm64": {
-        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.1/winc-projects-manager-linux-arm64.zip",
-        "sha256": "8820c36c9ae19650af16bb1a838a846b5f57b18464fa11c0497dcdd20294c7e2",
-        "size": 248245
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.2.0/winc-projects-manager-linux-arm64.zip",
+        "sha256": "4b98a5e32c490ee726f1d08b32535e1d583ee1870f022bf2e938d6dad4888dad",
+        "size": 270108
       },
       "linux-x64": {
-        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.1/winc-projects-manager-linux-x64.zip",
-        "sha256": "d91b95738e23e4d56e4c1cf83c867d0e7ffcbcad214053bc2ad79f99d0a4fb43",
-        "size": 270193
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.2.0/winc-projects-manager-linux-x64.zip",
+        "sha256": "e635c8cbdb785cd99d0ae0378ae1451c5a9ded2e0cb331cf03824e51b32d1857",
+        "size": 293976
+      },
+      "macos-arm64": {
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.2.0/winc-projects-manager-macos-arm64.zip",
+        "sha256": "d2a2b4855b24a808d96595709e06d86ba6a8867e39f8fd3fc56eb4551d057a1f",
+        "size": 265455
+      },
+      "macos-x64": {
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.2.0/winc-projects-manager-macos-x64.zip",
+        "sha256": "adde421916260ce54ca191327f3dc8a9248a3651cbb5960b6de4f498b591cd13",
+        "size": 292792
       },
       "windows-arm64": {
-        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.1/winc-projects-manager-windows-arm64.zip",
-        "sha256": "86b2d13562b45c6db15fb9e4c933dc608f279c4d62d319fe02f7a33fc1f44bd2",
-        "size": 230272
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.2.0/winc-projects-manager-windows-arm64.zip",
+        "sha256": "64d5564fe42d5dded036fa866a53b95a7bc3ac82b19747cf114faa74c5834777",
+        "size": 251833
       },
       "windows-x64": {
-        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.1.1/winc-projects-manager-windows-x64.zip",
-        "sha256": "cddd898ebc624be33d6c7d3c01a55262881e3222629acd21413feefa49f00285",
-        "size": 252843
+        "url": "https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/v0.2.0/winc-projects-manager-windows-x64.zip",
+        "sha256": "521ea4c714043d8a1fbaf2b15c12d53bcb9a2f20852f979414679801d678d568",
+        "size": 275823
       }
     }
   },
