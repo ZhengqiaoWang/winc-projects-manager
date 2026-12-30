@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 pub const PAGE: &str = "projects";
 pub const TREE_ID: &str = "tree.main";
 pub const RECENT_TREE_ID: &str = "tree.recent";
+pub const LIST_ID: &str = "lists";
 pub const FILTER_ID: &str = "filter";
 pub const STATUS_ID: &str = "current";
 
@@ -130,9 +131,84 @@ fn selection_exists(view: &View<'_>, selected: &str) -> bool {
     {
         return true;
     }
+    if view
+        .recent
+        .iter()
+        .any(|recent| recent_item_id(&recent.location) == selected)
+    {
+        return true;
+    }
     group_projects(view.projects)
         .iter()
         .any(|group| group_item_id(group.name.as_deref()) == selected)
+}
+
+fn is_saved_project_selection(view: &View<'_>, selected: &str) -> bool {
+    view.projects
+        .iter()
+        .any(|project| project_item_id(project) == selected)
+        || group_projects(view.projects)
+            .iter()
+            .any(|group| group_item_id(group.name.as_deref()) == selected)
+}
+
+fn recent_status(recent: &RecentProject, saved: bool, current: bool, lang: Lang) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if current {
+        parts.push(
+            lang.pick("当前窗口打开中", "Open in this window")
+                .to_string(),
+        );
+    } else if recent.window.is_some() {
+        parts.push(
+            lang.pick("其他窗口打开中", "Open in another window")
+                .to_string(),
+        );
+    }
+    if recent.pinned {
+        parts.push(lang.pick("已固定", "Pinned").to_string());
+    }
+    parts.push(
+        lang.pick(
+            if saved { "已保存" } else { "未保存" },
+            if saved { "Saved" } else { "Not saved" },
+        )
+        .to_string(),
+    );
+    parts.join(" · ")
+}
+
+fn open_buttons(lang: Lang) -> Value {
+    json!({
+        "type": "box",
+        "direction": "row",
+        "gap": 6,
+        "children": [
+            {
+                "type": "button",
+                "id": BTN_OPEN_NEW,
+                "text": lang.pick("新窗口打开", "Open in New Window"),
+                "primary": true
+            },
+            {
+                "type": "button",
+                "id": BTN_OPEN_CURRENT,
+                "text": lang.pick("当前窗口打开", "Open in Current Window")
+            }
+        ]
+    })
+}
+
+fn detail_card(lang: Lang, children: Vec<Value>) -> Value {
+    let mut all = children;
+    all.push(open_buttons(lang));
+    json!({
+        "type": "box",
+        "id": "detail",
+        "style": "card",
+        "gap": 6,
+        "children": all
+    })
 }
 
 pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
@@ -233,16 +309,115 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         .filter(|project| matches_project(project, keyword))
         .cloned()
         .collect();
+    let filtered_recent: Vec<RecentProject> = view
+        .recent
+        .iter()
+        .filter(|recent| matches_recent(recent, keyword))
+        .cloned()
+        .collect();
     let filtered_view = View {
         projects: &filtered,
+        recent: &filtered_recent,
         ..*view
     };
     let selected = view
         .selected
         .filter(|selected| selection_exists(&filtered_view, selected));
 
+    // 项目信息固定在列表上方：无论列表多长，都不必滚到底部查看信息或选择打开方式。
+    if let Some(selected) = selected {
+        if let Some(project) = filtered
+            .iter()
+            .find(|project| project_item_id(project) == selected)
+        {
+            let group = project
+                .group
+                .clone()
+                .unwrap_or_else(|| lang.pick("未分组", "Ungrouped").to_string());
+            let tags = if project.tags.is_empty() {
+                lang.pick("无", "None").to_string()
+            } else if lang == Lang::Zh {
+                project.tags.join("、")
+            } else {
+                project.tags.join(", ")
+            };
+            let location = project.location.display();
+            nodes.push(detail_card(
+                lang,
+                vec![
+                    json!({"type": "text", "text": project.alias}),
+                    json!({
+                        "type": "text",
+                        "text": tr!(lang, "位置：{location}", "Location: {location}", location = location),
+                        "muted": true
+                    }),
+                    json!({
+                        "type": "text",
+                        "text": tr!(
+                            lang,
+                            "分组：{group} · 标签：{tags}",
+                            "Group: {group} · Tags: {tags}",
+                            group = group,
+                            tags = tags
+                        )
+                    }),
+                    json!({
+                        "type": "text",
+                        "text": lang.pick(
+                            "别名、分组和标签可在 projects.json 中直接修改。",
+                            "Edit projects.json directly to change the alias, group and tags."
+                        ),
+                        "muted": true
+                    }),
+                ],
+            ));
+        } else if let Some(recent) = filtered_recent
+            .iter()
+            .find(|recent| recent_item_id(&recent.location) == selected)
+        {
+            let saved = view
+                .projects
+                .iter()
+                .any(|project| project.location.key() == recent.location.key());
+            let is_current = current_key.as_deref() == Some(recent.location.key().as_str());
+            let location = recent.location.display();
+            let status = recent_status(recent, saved, is_current, lang);
+            nodes.push(detail_card(
+                lang,
+                vec![
+                    json!({"type": "text", "text": recent.name}),
+                    json!({
+                        "type": "text",
+                        "text": tr!(lang, "位置：{location}", "Location: {location}", location = location),
+                        "muted": true
+                    }),
+                    json!({
+                        "type": "text",
+                        "text": tr!(lang, "状态：{status}", "Status: {status}", status = status)
+                    }),
+                    json!({
+                        "type": "text",
+                        "text": lang.pick(
+                            "来自 Winc 最近项目，不会自动写入 projects.json。",
+                            "From recent projects in Winc; not added to projects.json automatically."
+                        ),
+                        "muted": true
+                    }),
+                ],
+            ));
+        }
+    }
+
+    let saved_selected = selected.filter(|selected| is_saved_project_selection(view, selected));
+    let recent_selected = selected.filter(|selected| {
+        filtered_recent
+            .iter()
+            .any(|recent| recent_item_id(&recent.location) == *selected)
+    });
+
+    let mut list_nodes: Vec<Value> = Vec::new();
     if filtered.is_empty() {
-        nodes.push(json!({
+        list_nodes.push(json!({
             "type": "text",
             "muted": true,
             "text": if keyword.is_empty() {
@@ -277,18 +452,16 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
                 })
             })
             .collect();
-        nodes.push(json!({
+        list_nodes.push(json!({
             "type": "tree",
             "id": TREE_ID,
-            "selected": selected,
+            "selected": saved_selected,
             "items": items
         }));
     }
 
-    let recent_items: Vec<Value> = view
-        .recent
+    let recent_items: Vec<Value> = filtered_recent
         .iter()
-        .filter(|recent| matches_recent(recent, keyword))
         .map(|recent| {
             let is_current = current_key.as_deref() == Some(recent.location.key().as_str());
             let saved = view
@@ -302,18 +475,6 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
             } else {
                 recent.name.clone()
             };
-            let mut details: Vec<String> = Vec::new();
-            if recent.window.is_some() && !is_current {
-                details.push(
-                    lang.pick("其他窗口打开中", "Open in another window")
-                        .to_string(),
-                );
-            }
-            if saved {
-                details.push(lang.pick("已保存", "Saved").to_string());
-            } else {
-                details.push(lang.pick("未保存", "Not saved").to_string());
-            }
             let icon = if recent.location.is_remote() {
                 "icons/project-remote.svg"
             } else {
@@ -322,94 +483,33 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
             json!({
                 "id": recent_item_id(&recent.location),
                 "text": text,
-                "detail": format!("{} · {}", recent.location.display(), details.join(" · ")),
+                "detail": format!("{} · {}", recent.location.display(), recent_status(recent, saved, is_current, lang)),
                 "icon": icon
             })
         })
         .collect();
     if !recent_items.is_empty() {
-        nodes.push(json!({"type": "separator"}));
-        nodes.push(json!({
+        list_nodes.push(json!({"type": "separator"}));
+        list_nodes.push(json!({
             "type": "text",
-            "text": lang.pick("Winc 最近项目（点击直接打开）", "Recent in Winc (click to open)"),
+            "text": lang.pick("Winc 最近项目", "Recent in Winc"),
             "muted": true
         }));
-        nodes.push(json!({
+        list_nodes.push(json!({
             "type": "tree",
             "id": RECENT_TREE_ID,
+            "selected": recent_selected,
             "items": recent_items
         }));
     }
 
-    if let Some(selected) = selected {
-        if let Some(project) = filtered
-            .iter()
-            .find(|project| project_item_id(project) == selected)
-        {
-            let group = project
-                .group
-                .clone()
-                .unwrap_or_else(|| lang.pick("未分组", "Ungrouped").to_string());
-            let tags = if project.tags.is_empty() {
-                lang.pick("无", "None").to_string()
-            } else if lang == Lang::Zh {
-                project.tags.join("、")
-            } else {
-                project.tags.join(", ")
-            };
-            let location = project.location.display();
-            nodes.push(json!({
-                "type": "box",
-                "id": "detail",
-                "style": "card",
-                "gap": 6,
-                "children": [
-                    {"type": "text", "text": project.alias},
-                    {
-                        "type": "text",
-                        "text": tr!(lang, "位置：{location}", "Location: {location}", location = location),
-                        "muted": true
-                    },
-                    {
-                        "type": "text",
-                        "text": tr!(
-                            lang,
-                            "分组：{group} · 标签：{tags}",
-                            "Group: {group} · Tags: {tags}",
-                            group = group,
-                            tags = tags
-                        )
-                    },
-                    {
-                        "type": "text",
-                        "text": lang.pick(
-                            "别名、分组和标签可在 projects.json 中直接修改。",
-                            "Edit projects.json directly to change the alias, group and tags."
-                        ),
-                        "muted": true
-                    },
-                    {
-                        "type": "box",
-                        "direction": "row",
-                        "gap": 6,
-                        "children": [
-                            {
-                                "type": "button",
-                                "id": BTN_OPEN_NEW,
-                                "text": lang.pick("新窗口打开", "Open in New Window"),
-                                "primary": true
-                            },
-                            {
-                                "type": "button",
-                                "id": BTN_OPEN_CURRENT,
-                                "text": lang.pick("当前窗口打开", "Open in Current Window")
-                            }
-                        ]
-                    }
-                ]
-            }));
-        }
-    }
+    nodes.push(json!({
+        "type": "box",
+        "id": LIST_ID,
+        "grow": true,
+        "gap": 6,
+        "children": list_nodes
+    }));
 
     nodes
 }
@@ -861,8 +961,78 @@ mod tests {
         assert_eq!(tree["items"].as_array().unwrap().len(), 1);
         assert_eq!(tree["items"][0]["text"], "Server");
         let en = serde_json::to_string(&nodes).unwrap();
-        assert!(en.contains("Recent in Winc (click to open)"), "{en}");
+        assert!(en.contains("Recent in Winc"), "{en}");
         assert!(en.contains("Not saved"), "{en}");
+    }
+
+    #[test]
+    fn detail_card_is_fixed_above_scrolling_lists() {
+        let doc = fixture();
+        let recent = recent_fixture();
+        let id = project_item_id(&doc.projects[0]);
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "",
+            workspace: None,
+            selected: Some(&id),
+            error: None,
+            lang: Lang::Zh,
+        });
+        let ids: Vec<&str> = nodes
+            .iter()
+            .filter_map(|node| node["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec!["header", FILTER_ID, "detail", LIST_ID], "{ids:?}");
+        assert_eq!(nodes[3]["grow"], true);
+        assert!(find_node(
+            std::slice::from_ref(find_node(&nodes, LIST_ID).unwrap()),
+            "detail"
+        )
+        .is_none());
+        assert!(find_node(&nodes, TREE_ID).is_some());
+        assert!(find_node(&nodes, RECENT_TREE_ID).is_some());
+    }
+
+    #[test]
+    fn selected_recent_shows_detail_card_with_open_buttons() {
+        let doc = fixture();
+        let recent = recent_fixture();
+        let id = recent_item_id(&recent[1].location);
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "",
+            workspace: None,
+            selected: Some(&id),
+            error: None,
+            lang: Lang::Zh,
+        });
+        let detail = find_node(&nodes, "detail").expect("detail card");
+        let text = serde_json::to_string(detail).unwrap();
+        assert!(text.contains("Server"), "{text}");
+        assert!(text.contains("/srv/app"), "{text}");
+        assert!(text.contains("状态：未保存"), "{text}");
+        assert!(text.contains("不会自动写入 projects.json"), "{text}");
+        assert!(text.contains(BTN_OPEN_NEW) && text.contains(BTN_OPEN_CURRENT));
+        assert_eq!(find_node(&nodes, RECENT_TREE_ID).unwrap()["selected"], id);
+        assert!(find_node(&nodes, TREE_ID).unwrap()["selected"].is_null());
+
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "",
+            workspace: None,
+            selected: Some(&id),
+            error: None,
+            lang: Lang::En,
+        });
+        let text = serde_json::to_string(find_node(&nodes, "detail").unwrap()).unwrap();
+        assert!(text.contains("Status: Not saved"), "{text}");
+        assert!(
+            text.contains("not added to projects.json automatically"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -9,10 +9,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "winc-projects-manager"
-EXE = str(
-    PLUGIN
-    / ".winc-bin"
-    / ("winc-projects-manager.exe" if sys.platform == "win32" else "winc-projects-manager")
+EXE = os.environ.get(
+    "WINC_PROJECTS_EXE",
+    str(
+        PLUGIN
+        / ".winc-bin"
+        / ("winc-projects-manager.exe" if sys.platform == "win32" else "winc-projects-manager")
+    ),
 )
 
 if sys.platform == "win32":
@@ -430,10 +433,26 @@ def main():
     nodes, _ = until_render(zh)
     assert len(find("tree.recent", nodes)["items"]) == 1, find("tree.recent", nodes)
 
+    assert find("lists", nodes)["grow"] is True, find("lists", nodes)
+
     recent_id = find("tree.recent", nodes)["items"][0]["id"]
     zh.send("winc/click", {"page": "projects", "tab": 2, "id": "tree.recent", "item": recent_id})
+    nodes, _ = until_render(zh)
+    ids = [node.get("id") for node in nodes]
+    assert ids.index("detail") < ids.index("lists"), ids
+    assert find("tree.recent", nodes)["selected"] == recent_id, find("tree.recent", nodes)
+    assert find("tree.main", nodes)["selected"] is None, find("tree.main", nodes)
+    detail = json.dumps(find("detail", nodes), ensure_ascii=False)
+    assert "未保存目录" in detail and "状态：未保存" in detail, detail
+    assert "不会自动写入 projects.json" in detail, detail
+    assert '"id": "open_new"' in detail and '"id": "open_current"' in detail, detail
+    zh.send("winc/click", {"page": "projects", "tab": 2, "id": "open_new"})
     rid, params = zh.expect_request("winc/openFolder")
     assert params == {"path": NEW_WORKSPACE, "newWindow": True}, params
+    zh.reply(rid, {})
+    zh.send("winc/click", {"page": "projects", "tab": 2, "id": "open_current"})
+    rid, params = zh.expect_request("winc/openFolder")
+    assert params == {"path": NEW_WORKSPACE, "newWindow": False}, params
     zh.reply(rid, {})
 
     zh.send("winc/action", {"action": "quick-switch"})
@@ -469,7 +488,7 @@ def main():
     nodes = en_recent.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
     text = json.dumps(nodes, ensure_ascii=False)
     assert "Filter projects (alias, group, tag, path)" in text, text
-    assert "Recent in Winc (click to open)" in text, text
+    assert "Recent in Winc" in text and "click to open" not in text, text
     assert "Not saved" in text, text
     assert "未保存" not in text.replace("未保存目录", ""), text
     en_recent.send("winc/exit", {})

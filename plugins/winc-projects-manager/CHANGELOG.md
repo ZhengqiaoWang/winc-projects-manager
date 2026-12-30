@@ -7,7 +7,10 @@
 - Add a sidebar search field that filters saved projects by alias, group, tag and location, and
   Winc's recent projects by name and location.
 - Show Winc's recent projects and projects open in other windows in a read-only sidebar section;
-  click an entry to open it directly, and include unsaved recent projects in Quick Switch.
+  clicking an entry shows its detail card so the user can choose New Window or Current Window, and
+  unsaved recent projects also appear in Quick Switch.
+- Pin the project detail card above the scrolling project lists so its information and open buttons
+  stay visible regardless of how many projects are listed.
 - Handwritten remote (SSH) projects must have their folder opened in Winc once before they can be
   opened from this plugin; the `-32006` error message now explains this, and the README documents
   the prerequisite.

@@ -237,4 +237,5 @@ v0.8（0.2.0）：
 
 - 支持 macOS：`platforms` 与 `main.platforms` 增加 `macos`，`main.command` 增加 macos 命令（与 Linux 同为 `.winc-bin/winc-projects-manager`，复用已有 `process` 权限）；`native.yml` 使用 `macos-15`（arm64）与 `macos-15-intel`（x64）原生构建，打包前对二进制做 ad-hoc `codesign`；`scripts/binaries.py` 扩展为 6 个目标。macOS 沿用 `~/.config/winc-projects-manager/projects.json`，避免数据路径迁移。
 - 侧边栏新增搜索输入框（`input` 节点 + `winc/input` 事件），按别名、分组、标签、位置过滤已保存项目，按名称与位置过滤最近项目，并在重绘时回填 `value` 保持输入。
-- 与 Winc 最近项目互通：初始化时 `winc/getProjects {"watch": true}`，被动接收 `winc/projectsChanged`；侧边栏只读展示并标注「已保存 / 未保存 / 其他窗口打开中」，点击直接 `winc/openFolder`；未保存的最近项目并入快速切换列表。不自动写 `projects.json`。
+- 与 Winc 最近项目互通：初始化时 `winc/getProjects {"watch": true}`，被动接收 `winc/projectsChanged`；侧边栏只读展示并标注「已保存 / 未保存 / 其他窗口打开中 / 已固定」，点击与已保存项目一致——选中后显示详情卡，由用户通过两个打开按钮决定新窗口还是当前窗口；未保存的最近项目并入快速切换列表。不自动写 `projects.json`。
+- 详情卡固定在列表上方：根级节点顺序为 `header`、`filter`、`detail`（有选中项时）、`lists`（`grow: true`），已保存项目树与最近项目树都在 `lists` 内独立滚动，项目多时无需滚动即可查看选中项目的信息与打开方式。

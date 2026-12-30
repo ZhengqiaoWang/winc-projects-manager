@@ -86,7 +86,11 @@ impl App {
         let group_ok = group_projects(&self.doc.projects)
             .iter()
             .any(|group| group_item_id(group.name.as_deref()) == selected);
-        if !project_ok && !group_ok {
+        let recent_ok = self
+            .recent
+            .iter()
+            .any(|recent| recent_item_id(&recent.location) == selected);
+        if !project_ok && !group_ok && !recent_ok {
             self.selected = None;
         }
     }
@@ -257,22 +261,16 @@ impl App {
         let Some(item) = params.get("item").and_then(Value::as_str) else {
             return;
         };
-        let Some(recent) = self
+        if !self
             .recent
             .iter()
-            .find(|recent| recent_item_id(&recent.location) == item)
-            .cloned()
-        else {
+            .any(|recent| recent_item_id(&recent.location) == item)
+        {
             return;
-        };
-        let project = Project {
-            alias: recent.name,
-            group: None,
-            tags: Vec::new(),
-            location: recent.location,
-            extra: Map::new(),
-        };
-        self.open_project(&project, self.default_new_window);
+        }
+        // 与已保存项目一致：先在上方固定信息卡展示详情，由用户选择打开方式。
+        self.selected = Some(item.to_string());
+        self.render_if_open();
     }
 
     fn on_input(&mut self, params: &Value) {
@@ -294,7 +292,10 @@ impl App {
         if params.get("page").and_then(Value::as_str) != Some(PAGE) {
             return;
         }
-        if params.get("id").and_then(Value::as_str) != Some(TREE_ID) {
+        if !matches!(
+            params.get("id").and_then(Value::as_str),
+            Some(TREE_ID | RECENT_TREE_ID)
+        ) {
             return;
         }
         if params.get("property").and_then(Value::as_str) != Some("selected") {
@@ -449,13 +450,28 @@ impl App {
 
     // ---- 打开项目 ----
 
-    fn selected_project(&self) -> Option<Project> {
+    /// 当前选中的打开目标：已保存项目或 Winc 最近项目。
+    fn selected_open_target(&self) -> Option<Project> {
         let selected = self.selected.as_deref()?;
-        self.doc
+        if let Some(project) = self
+            .doc
             .projects
             .iter()
             .find(|project| project_item_id(project) == selected)
-            .cloned()
+        {
+            return Some(project.clone());
+        }
+        let recent = self
+            .recent
+            .iter()
+            .find(|recent| recent_item_id(&recent.location) == selected)?;
+        Some(Project {
+            alias: recent.name.clone(),
+            group: None,
+            tags: Vec::new(),
+            location: recent.location.clone(),
+            extra: Map::new(),
+        })
     }
 
     fn on_open_selected(&mut self, new_window: bool) {
@@ -471,7 +487,7 @@ impl App {
             self.render_if_open();
             return;
         }
-        let Some(project) = self.selected_project() else {
+        let Some(project) = self.selected_open_target() else {
             self.notify_info(self.lang.pick(
                 "请先在列表中选择一个项目",
                 "Select a project in the list first",

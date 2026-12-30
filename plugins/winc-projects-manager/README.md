@@ -28,13 +28,15 @@ when Winc is in Chinese, English otherwise.
 - **Search**: the search field at the top of the sidebar filters saved projects by alias, group,
   tag and location, and recent projects by name and location.
 - **Recent projects in Winc**: a read-only section lists Winc's recent projects and projects open
-  in other windows, marking whether each one is already saved. Click an entry to open it directly;
-  unsaved recent projects also appear in Quick Switch.
+  in other windows, marking whether each one is already saved. Click an entry to show its detail
+  card and choose how to open it, just like a saved project; unsaved recent projects also appear in
+  Quick Switch.
 - **Save the current folder**: when the window shows a folder that is not in the list yet, the
   sidebar offers **+ Save Current Folder as Project**. A dialog asks for an alias, pre-filled with
   the last path segment.
-- **Open**: select a project to see a detail card with **Open in New Window** and
-  **Open in Current Window**. Both reuse Winc's own folder opening flow.
+- **Open**: select a saved or recent project to see its detail card, pinned above the scrolling
+  project lists, with **Open in New Window** and **Open in Current Window**. Both reuse Winc's own
+  folder opening flow.
 - **Quick Switch**: press `Ctrl+Alt+P` or click the project name in the status bar to pick a project
   from a searchable list. The open mode is controlled by the *Open mode of Quick Switch* setting
   (`newWindow` by default, or `currentWindow`).
