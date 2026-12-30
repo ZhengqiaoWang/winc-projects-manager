@@ -1,4 +1,4 @@
-# winc-projects-manager
+# Projects Manger
 
 English · [Chinese](README.zh-CN.md)
 

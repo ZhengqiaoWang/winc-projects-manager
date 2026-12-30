@@ -1,4 +1,4 @@
-# winc-projects-manager
+# 项目管理器
 
 [English](README.md) · 简体中文
 
