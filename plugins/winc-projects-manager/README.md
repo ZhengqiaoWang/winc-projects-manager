@@ -1,4 +1,4 @@
-# Projects Manger
+# Projects Manager
 
 English · [Chinese](README.zh-CN.md)
 
@@ -13,11 +13,11 @@ when Winc is in Chinese, English otherwise.
 
 ## Requirements
 
-- Winc 0.4.0 or newer with v1 plugin support.
-- A prebuilt program for your platform (Windows x64/arm64 or Linux x64/arm64), which Winc
-  downloads from this repository's GitHub Release when it installs the plugin. The Windows builds
-  link the C runtime statically, so they do not need `VCRUNTIME140.dll` or the Visual C++
-  Redistributable.
+- Winc 0.4.1 or newer with v1 plugin support (community code plugins appear in the marketplace
+  starting with 0.4.1).
+- A prebuilt program for your platform (Windows, Linux or macOS, x64/arm64), which Winc downloads
+  from this repository's GitHub Release when it installs the plugin. The Windows builds link the C
+  runtime statically, so they do not need `VCRUNTIME140.dll` or the Visual C++ Redistributable.
 - No other programs are required. Building from source needs Rust; see the
   [repository README](https://github.com/ZhengqiaoWang/winc-projects-manager#readme).
 
@@ -25,6 +25,11 @@ when Winc is in Chinese, English otherwise.
 
 - **Projects sidebar**: projects are grouped by `group`; each row shows the alias, the SSH host,
   and its tags. The project matching the folder open in the window is marked with `•`.
+- **Search**: the search field at the top of the sidebar filters saved projects by alias, group,
+  tag and location, and recent projects by name and location.
+- **Recent projects in Winc**: a read-only section lists Winc's recent projects and projects open
+  in other windows, marking whether each one is already saved. Click an entry to open it directly;
+  unsaved recent projects also appear in Quick Switch.
 - **Save the current folder**: when the window shows a folder that is not in the list yet, the
   sidebar offers **+ Save Current Folder as Project**. A dialog asks for an alias, pre-filled with
   the last path segment.
@@ -54,6 +59,7 @@ own folder-opening flow, then use the projects sidebar or Quick Switch to reopen
 | ------- | ------------------------------------------------------------------- |
 | Windows | `%APPDATA%\winc-projects-manager\projects.json`                     |
 | Linux   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json` (or `~/.config/...`) |
+| macOS   | `$XDG_CONFIG_HOME/winc-projects-manager/projects.json` (or `~/.config/...`) |
 
 Set the environment variable `WINC_PROJECTS_DATA` to use another file (useful for development).
 
@@ -105,7 +111,9 @@ When the plugin saves a project it writes `projects.json.tmp`, copies the old fi
 ## Data the program handles
 
 - **Read from Winc**: the current folder location (local path or SSH host and path), the interface
-  language, plugin settings, and sidebar, click and picker events sent over the plugin protocol.
+  language, plugin settings, the recent project list and which windows have projects open
+  (`winc/getProjects` and `winc/projectsChanged`), and sidebar, click, input and picker events sent
+  over the plugin protocol.
 - **Stored on this computer**: only `projects.json` and its `.tmp` and `.bak` companions in the
   directory listed above, or the file named by `WINC_PROJECTS_DATA`. The plugin writes this file
   when you save the current folder, and you can edit it directly.

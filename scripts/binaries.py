@@ -25,10 +25,12 @@ PLUGIN = "winc-projects-manager"
 TARGETS = [
     "linux-arm64",
     "linux-x64",
+    "macos-arm64",
+    "macos-x64",
     "windows-arm64",
     "windows-x64",
 ]
-PLATFORMS = {"linux", "windows"}
+PLATFORMS = {"linux", "macos", "windows"}
 MAX_ASSET_BYTES = 256 * 1024 * 1024
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "plugins" / PLUGIN / "plugin.json"

@@ -135,6 +135,9 @@ def main():
     )
     status = proc.expect_notify("winc/setStatus")
     assert status == {"id": "current", "text": None}, status
+    rid, params = proc.expect_request("winc/getProjects")
+    assert params == {"watch": True}, params
+    proc.reply(rid, {"projects": []})
 
     # 2. page opened -> header offers save button
     proc.send("winc/pageOpened", {"page": "projects", "tab": 2})
@@ -281,6 +284,9 @@ def main():
     )
     status = en.expect_notify("winc/setStatus")
     assert status["text"] == "Project: 本地", status
+    rid, params = en.expect_request("winc/getProjects")
+    assert params == {"watch": True}, params
+    en.reply(rid, {"projects": []})
     en.send("winc/pageOpened", {"page": "projects", "tab": 2})
     nodes = en.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
     text = json.dumps(nodes, ensure_ascii=False)
@@ -354,6 +360,9 @@ def main():
         },
     )
     assert broken.expect_notify("winc/setStatus")["text"] is None
+    rid, params = broken.expect_request("winc/getProjects")
+    assert params == {"watch": True}, params
+    broken.reply(rid, {"projects": []})
     broken.send("winc/pageOpened", {"page": "projects", "tab": 2})
     nodes = broken.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
     text = json.dumps(nodes, ensure_ascii=False)
@@ -363,6 +372,109 @@ def main():
     broken.send("winc/exit", {})
     broken.p.wait(timeout=5)
     assert broken.p.stderr.read().decode(errors="replace").strip() == ""
+
+    # 15. recent projects + sidebar filter (zh-CN)
+    recent_data = os.path.join(tmp, "recent", "projects.json")
+    os.makedirs(os.path.dirname(recent_data))
+    with open(recent_data, "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "projects": [{"alias": "本地", "path": LOCAL_PATH}]}, fh)
+    zh = Proc(recent_data)
+    zh.send(
+        "winc/initialize",
+        {
+            "protocol": 1,
+            "version": "0.4.0",
+            "capabilities": {},
+            "plugin": "zhengqiaowang.winc-projects-manager",
+            "locale": "zh-CN",
+            "settings": {"defaultOpenMode": "newWindow"},
+            "workspace": None,
+            "folders": [],
+            "window": 1,
+        },
+    )
+    assert zh.expect_notify("winc/setStatus")["text"] is None
+    rid, params = zh.expect_request("winc/getProjects")
+    assert params == {"watch": True}, params
+    initial_recent = [
+        {"path": LOCAL_PATH, "remote": None, "name": "本地", "pinned": True, "openedAt": 1000, "window": 2},
+        {"path": NEW_WORKSPACE, "remote": None, "name": "未保存目录", "pinned": False, "openedAt": 2000, "window": None},
+    ]
+    zh.reply(rid, {"projects": initial_recent})
+    zh.send("winc/pageOpened", {"page": "projects", "tab": 2})
+    nodes = zh.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
+    filt = find("filter", nodes)
+    assert filt is not None and filt["value"] == "", filt
+    assert "搜索项目" in filt["placeholder"], filt
+    saved_tree = find("tree.main", nodes)
+    assert saved_tree is not None and len(saved_tree["items"][0]["items"]) == 1, saved_tree
+    recent_tree = find("tree.recent", nodes)
+    assert recent_tree is not None and len(recent_tree["items"]) == 2, recent_tree
+    assert "已保存" in recent_tree["items"][0]["detail"], recent_tree
+    assert "未保存" in recent_tree["items"][1]["detail"], recent_tree
+    assert "其他窗口打开中" in recent_tree["items"][0]["detail"], recent_tree
+
+    zh.send("winc/input", {"page": "projects", "id": "filter", "value": "未保存"})
+    nodes, _ = until_render(zh)
+    assert find("filter", nodes)["value"] == "未保存", find("filter", nodes)
+    assert find("tree.main", nodes) is None
+    assert "没有匹配的项目" in json.dumps(nodes, ensure_ascii=False)
+    assert len(find("tree.recent", nodes)["items"]) == 1
+
+    zh.send("winc/input", {"page": "projects", "id": "filter", "value": ""})
+    nodes, _ = until_render(zh)
+    assert find("tree.main", nodes) is not None
+    assert len(find("tree.recent", nodes)["items"]) == 2
+
+    zh.send("winc/projectsChanged", {"projects": [initial_recent[1]]})
+    nodes, _ = until_render(zh)
+    assert len(find("tree.recent", nodes)["items"]) == 1, find("tree.recent", nodes)
+
+    recent_id = find("tree.recent", nodes)["items"][0]["id"]
+    zh.send("winc/click", {"page": "projects", "tab": 2, "id": "tree.recent", "item": recent_id})
+    rid, params = zh.expect_request("winc/openFolder")
+    assert params == {"path": NEW_WORKSPACE, "newWindow": True}, params
+    zh.reply(rid, {})
+
+    zh.send("winc/action", {"action": "quick-switch"})
+    rid, params = zh.expect_request("winc/showPick")
+    assert [item["label"] for item in params["items"]] == ["本地", "未保存目录"], params
+    assert params["items"][1]["detail"].startswith("Winc 最近项目"), params
+    zh.reply(rid, {"index": None})
+    zh.send("winc/exit", {})
+    zh.p.wait(timeout=5)
+    assert zh.p.stderr.read().decode(errors="replace").strip() == ""
+
+    # 16. recent projects + filter labels in English
+    en_recent = Proc(recent_data)
+    en_recent.send(
+        "winc/initialize",
+        {
+            "protocol": 1,
+            "version": "0.4.0",
+            "capabilities": {},
+            "plugin": "zhengqiaowang.winc-projects-manager",
+            "locale": "en-US",
+            "settings": {},
+            "workspace": None,
+            "folders": [],
+            "window": 1,
+        },
+    )
+    assert en_recent.expect_notify("winc/setStatus")["text"] is None
+    rid, params = en_recent.expect_request("winc/getProjects")
+    assert params == {"watch": True}, params
+    en_recent.reply(rid, {"projects": [initial_recent[1]]})
+    en_recent.send("winc/pageOpened", {"page": "projects", "tab": 2})
+    nodes = en_recent.expect_notify("winc/render", lambda p: p.get("page") == "projects")["nodes"]
+    text = json.dumps(nodes, ensure_ascii=False)
+    assert "Filter projects (alias, group, tag, path)" in text, text
+    assert "Recent in Winc (click to open)" in text, text
+    assert "Not saved" in text, text
+    assert "未保存" not in text.replace("未保存目录", ""), text
+    en_recent.send("winc/exit", {})
+    en_recent.p.wait(timeout=5)
+    assert en_recent.p.stderr.read().decode(errors="replace").strip() == ""
 
     print("smoke test passed (zh-CN + en-US)")
 

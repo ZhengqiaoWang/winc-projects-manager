@@ -27,7 +27,7 @@
 | F7 | 状态栏当前项目 | `winc/setStatus {id:"current", text:"项目：<别名>", tooltip:<位置>, align:"left"}`；点击触发快速切换 |
 | F8 | 错误展示 | 解析失败时隐藏树与保存按钮，页面显示带序号的错误信息；修正前不写文件、不打开项目 |
 
-明确不做：侧边栏筛选框、管理标签页、批量操作、缺失路径检测、多窗口实时同步（手动刷新即可）、每项目单独默认打开方式、导入 VS Code Project Manager、macOS 支持（Windows arm64 因 Registry 要求覆盖 `main.platforms × {arm64, x64}` 而提供二进制）。
+明确不做：管理标签页、批量操作、缺失路径检测、多窗口实时同步（手动刷新即可）、每项目单独默认打开方式、导入 VS Code Project Manager。所有支持的平台（Windows、Linux、macOS）因 Registry 要求覆盖 `main.platforms × {arm64, x64}` 而提供二进制。
 
 ## 3. 数据文件
 
@@ -106,7 +106,7 @@
 - `main.command`：Windows/Linux 均指向 `${plugin:dir}/.winc-bin/winc-projects-manager(.exe)`。
 - `main.files`：`icons/project.svg`、`icons/project-remote.svg`（树项图标只在代码中引用，需显式列出才会被 `winc plugin pack` 打包）。
 - 打包注意：`winc plugin pack` 不打包以点号开头的目录，`.winc-bin/` 不进压缩包；开发插件直接从目录加载可用，分发时需通过 `main.binaries` 发布各平台二进制。
-- `main.binaries`（Registry 代码插件要求）：Registry 要求覆盖 `main.platforms` × `{arm64, x64}`，故列出 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64` 共 4 个压缩包（不支持 macOS），URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。压缩包内只需放对应平台的二进制，Winc 安装时解压到插件目录的 `.winc-bin`；清单与 locales/icons 等来自 Registry 固定的 `source.path` 仓库目录。打 tag 或手动触发 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `scripts/binaries.py <tag>`（或按同样规则回填）写入真实的 `url`/`sha256`/`size` 并提交。已发布的版本及其压缩包不可替换：每个新构建都要提升版本并使用新 tag；工作流只在 Release 不存在时创建，标签必须等于 `v<version>`；脚本同样校验标签并拒绝改动同一标签下已记录的二进制。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
+- `main.binaries`（Registry 代码插件要求）：Registry 要求覆盖 `main.platforms` × `{arm64, x64}`，故列出 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64` 共 6 个压缩包，URL 须位于 `https://github.com/ZhengqiaoWang/winc-projects-manager/releases/download/<tag>/winc-projects-manager-<os>-<arch>.zip`。压缩包内只需放对应平台的二进制，Winc 安装时解压到插件目录的 `.winc-bin`；清单与 locales/icons 等来自 Registry 固定的 `source.path` 仓库目录。打 tag 或手动触发 `.github/workflows/native.yml` 构建并创建 GitHub Release 后，运行 `scripts/binaries.py <tag>`（或按同样规则回填）写入真实的 `url`/`sha256`/`size` 并提交。已发布的版本及其压缩包不可替换：每个新构建都要提升版本并使用新 tag；工作流只在 Release 不存在时创建，标签必须等于 `v<version>`；脚本同样校验标签并拒绝改动同一标签下已记录的二进制。本地 `winc plugin check` 不要求该字段，winc-registry 校验要求齐全。
 - `permissions`：
   - `projects`：`openFolder` 打开任意曾打开过的位置（含其他 SSH 主机）；
   - `{kind:"file", scope:"all"}`：读写配置目录中的 `projects.json` 并在编辑器打开，同时允许打开工作区外的本地文件夹；
@@ -179,7 +179,7 @@ winc-projects-manager/                  # 仓库根目录
 
 ## 8. 验证
 
-- `cargo test --workspace`：30 个单元测试（解析、中英文错误定位、重复位置报错、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
+- `cargo test --workspace`：37 个单元测试（解析、中英文错误定位、重复位置报错、往返保留额外字段、分组顺序、稳定 ID、存储备份/损坏不改文件、UI 节点中英文各状态、locale 解析、设置与 workspace 解析、错误码中英文映射）。
 - `cargo clippy --workspace --all-targets -- -D warnings`：0 警告；`cargo fmt --all --check` 通过。
 - `winc.exe plugin check plugins/winc-projects-manager`：0 errors, 0 warnings。
 - `python tools/mock_winc.py`（插件二进制位于 `plugins/winc-projects-manager/.winc-bin/`）：中文场景覆盖初始化、打开页面、保存（showInput）、树选中、新窗口/当前窗口打开（openFolder 请求与参数）、快速切换（showPick + 设置 currentWindow）、取消、编辑（openFile）、损坏文件报错且不覆盖/拒绝保存、修复后刷新、远端打开错误码 `-32006` 提示、`workspaceChanged` 标记当前项目；英文场景（`locale: "en-US"`）覆盖状态栏 `Project: …`、顶栏 `Current: …`、`Edit projects.json`/`Refresh`、`Ungrouped`、详情卡 `Location:`/`Group: … · Tags:`/`Open in New Window`、`showPick` 的 `Open Project` 与说明、`Save Current Folder as Project` 保存流程、`Reloaded projects.json` 以及损坏文件的 `Failed to parse projects.json` + `JSON syntax error`，全部通过。
@@ -218,7 +218,7 @@ v0.5（按 winc-registry 插件规范调整结构）：
 
 - 仓库改为规范布局：插件文件全部位于 `plugins/winc-projects-manager/`（清单、README、LICENSE、CHANGELOG、源码、locales、icons），`source.path` 即该目录；根目录新增仓库 README（中英文）、Cargo 工作区、`.github/workflows/native.yml`、`scripts/binaries.py`。
 - 插件 README 增加「程序处理的数据」说明（读取、保存与不向其他服务发送数据），并拆分为英文默认 `README.md` 与中文 `README.zh-CN.md`；根 README 说明仓库结构、构建、发布与注册步骤。
-- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 Windows x64/arm64 与 Linux x64/arm64 四个压缩包并创建 GitHub Release；`scripts/binaries.py <tag>` 校验四个附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
+- 代码插件发布链路：`native.yml` 在 `v*` 标签或手动触发时构建 Windows、Linux 与 macOS（x64/arm64）六个压缩包并创建 GitHub Release；`scripts/binaries.py <tag>` 校验全部附件齐全后写入 `main.binaries`（`url`/`sha256`/`size`）。
 - 插件清单的 `id` 保持 `zhengqiaowang.winc-projects-manager`（两段以上、带发布者前缀，符合 Registry 规则）。
 
 v0.6（按 winc-registry 评审意见调整）：
@@ -232,3 +232,9 @@ v0.7（走查反馈）：
 
 - 手工添加的远端项目需先由 Winc 打开过该远端文件夹一次才能打开；`-32006` 错误提示与插件 README 说明该前提。
 - `projects.json` 中位置重复的条目改为报解析错误（带两个条目序号与位置），不再静默丢弃第二条，避免保存时连带丢失其别名、分组与标签。
+
+v0.8（0.2.0）：
+
+- 支持 macOS：`platforms` 与 `main.platforms` 增加 `macos`，`main.command` 增加 macos 命令（与 Linux 同为 `.winc-bin/winc-projects-manager`，复用已有 `process` 权限）；`native.yml` 使用 `macos-15`（arm64）与 `macos-15-intel`（x64）原生构建，打包前对二进制做 ad-hoc `codesign`；`scripts/binaries.py` 扩展为 6 个目标。macOS 沿用 `~/.config/winc-projects-manager/projects.json`，避免数据路径迁移。
+- 侧边栏新增搜索输入框（`input` 节点 + `winc/input` 事件），按别名、分组、标签、位置过滤已保存项目，按名称与位置过滤最近项目，并在重绘时回填 `value` 保持输入。
+- 与 Winc 最近项目互通：初始化时 `winc/getProjects {"watch": true}`，被动接收 `winc/projectsChanged`；侧边栏只读展示并标注「已保存 / 未保存 / 其他窗口打开中」，点击直接 `winc/openFolder`；未保存的最近项目并入快速切换列表。不自动写 `projects.json`。

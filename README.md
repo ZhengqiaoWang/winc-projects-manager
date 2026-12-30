@@ -102,7 +102,7 @@ change binaries already recorded for a tag.
    push to `main`.
 2. Tag the commit with `v<version>` and push the tag (`git tag v0.1.0 && git push origin v0.1.0`),
    or run the **Native** workflow manually with that tag as input. The workflow runs checks, builds
-   `winc-projects-manager-<os>-<arch>.zip` for Windows x64/arm64 and Linux x64/arm64, and creates
+   `winc-projects-manager-<os>-<arch>.zip` for Windows, Linux and macOS (x64/arm64), and creates
    the GitHub Release with those archives.
 3. With the GitHub CLI authenticated, write the archive URLs, sizes and SHA-256 digests into the
    manifest:

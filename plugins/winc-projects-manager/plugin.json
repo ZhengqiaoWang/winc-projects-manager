@@ -5,11 +5,11 @@
   "license": "MIT",
   "id": "zhengqiaowang.winc-projects-manager",
   "name": "%plugin.name%",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "categories": ["tools"],
-  "platforms": ["windows", "linux"],
+  "platforms": ["windows", "linux", "macos"],
   "permissions": [
     "projects",
     { "kind": "file", "scope": "all" },
@@ -19,9 +19,10 @@
   "main": {
     "command": {
       "windows": "${plugin:dir}/.winc-bin/winc-projects-manager.exe",
-      "linux": "${plugin:dir}/.winc-bin/winc-projects-manager"
+      "linux": "${plugin:dir}/.winc-bin/winc-projects-manager",
+      "macos": "${plugin:dir}/.winc-bin/winc-projects-manager"
     },
-    "platforms": ["windows", "linux"],
+    "platforms": ["windows", "linux", "macos"],
     "files": ["icons/project.svg", "icons/project-remote.svg"],
     "binaries": {
       "linux-arm64": {

@@ -2,6 +2,7 @@
 
 mod i18n;
 mod model;
+mod recent;
 mod rpc;
 mod store;
 #[cfg(test)]
@@ -10,12 +11,14 @@ mod ui;
 
 use crate::i18n::{tr, Lang};
 use crate::model::{
-    display_order, group_item_id, group_projects, project_item_id, Doc, Location, Project,
+    display_order, group_item_id, group_projects, project_item_id, recent_item_id, Doc, Location,
+    Project,
 };
+use crate::recent::{parse_recent, RecentProject};
 use crate::rpc::{Rpc, RpcError};
 use crate::ui::{
     clip_chars, current_project, switch_detail, View, BTN_EDIT, BTN_OPEN_CURRENT, BTN_OPEN_NEW,
-    BTN_RELOAD, BTN_SAVE, PAGE, STATUS_ID, TREE_ID,
+    BTN_RELOAD, BTN_SAVE, FILTER_ID, PAGE, RECENT_TREE_ID, STATUS_ID, TREE_ID,
 };
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -28,6 +31,10 @@ struct App {
     data_error: Option<String>,
     workspace: Option<Location>,
     default_new_window: bool,
+    /// Winc 的最近项目与各窗口打开的项目（只读）。
+    recent: Vec<RecentProject>,
+    /// 侧边栏搜索关键词。
+    filter: String,
     /// 当前在 tree 中选中的项 id（项目或分组）。
     selected: Option<String>,
     page_open: bool,
@@ -43,6 +50,8 @@ impl App {
             data_error: None,
             workspace: None,
             default_new_window: true,
+            recent: Vec::new(),
+            filter: String::new(),
             selected: None,
             page_open: false,
         }
@@ -130,6 +139,8 @@ impl App {
     fn render_page(&mut self) {
         let nodes = ui::build_nodes(&View {
             projects: &self.doc.projects,
+            recent: &self.recent,
+            filter: &self.filter,
             workspace: self.workspace.as_ref(),
             selected: self.selected.as_deref(),
             error: self.data_error.as_deref(),
@@ -158,12 +169,17 @@ impl App {
                 self.default_new_window = parse_default_new_window(params.get("settings"));
             }
             "winc/workspaceChanged" => {
-                self.workspace = parse_workspace(&params);
+                self.workspace = Location::from_host(&params);
                 self.reload();
                 self.prune_selection();
                 self.update_status();
                 self.render_if_open();
             }
+            "winc/projectsChanged" => {
+                self.recent = parse_recent(&params);
+                self.render_if_open();
+            }
+            "winc/input" => self.on_input(&params),
             "winc/pageOpened" => {
                 if params.get("page").and_then(Value::as_str) == Some(PAGE) {
                     self.page_open = true;
@@ -197,12 +213,17 @@ impl App {
             .and_then(Value::as_str)
             .map(Lang::from_locale)
             .unwrap_or(Lang::En);
-        self.workspace = parse_workspace(params.get("workspace").unwrap_or(&Value::Null));
+        self.workspace = Location::from_host(params.get("workspace").unwrap_or(&Value::Null));
         self.default_new_window = parse_default_new_window(params.get("settings"));
         self.selected = None;
         self.page_open = false;
         self.reload();
         self.update_status();
+        // 订阅 Winc 的最近项目与各窗口打开的项目；失败时保持空列表，不影响主流程。
+        self.recent = match self.rpc.request("winc/getProjects", json!({"watch": true})) {
+            Ok(value) => parse_recent(&value),
+            Err(_) => Vec::new(),
+        };
     }
 
     fn on_click(&mut self, params: &Value) {
@@ -227,8 +248,46 @@ impl App {
             BTN_OPEN_CURRENT => self.on_open_selected(false),
             BTN_EDIT => self.on_edit_data(),
             BTN_RELOAD => self.on_reload_clicked(),
+            RECENT_TREE_ID => self.on_recent_click(params),
             _ => {}
         }
+    }
+
+    fn on_recent_click(&mut self, params: &Value) {
+        let Some(item) = params.get("item").and_then(Value::as_str) else {
+            return;
+        };
+        let Some(recent) = self
+            .recent
+            .iter()
+            .find(|recent| recent_item_id(&recent.location) == item)
+            .cloned()
+        else {
+            return;
+        };
+        let project = Project {
+            alias: recent.name,
+            group: None,
+            tags: Vec::new(),
+            location: recent.location,
+            extra: Map::new(),
+        };
+        self.open_project(&project, self.default_new_window);
+    }
+
+    fn on_input(&mut self, params: &Value) {
+        if params.get("page").and_then(Value::as_str) != Some(PAGE) {
+            return;
+        }
+        if params.get("id").and_then(Value::as_str) != Some(FILTER_ID) {
+            return;
+        }
+        let value = params.get("value").and_then(Value::as_str).unwrap_or("");
+        if self.filter == value {
+            return;
+        }
+        self.filter = value.to_string();
+        self.render_if_open();
     }
 
     fn on_change(&mut self, params: &Value) {
@@ -495,16 +554,32 @@ impl App {
             self.render_if_open();
             return;
         }
-        if self.doc.projects.is_empty() {
-            self.notify_info(self.lang.pick("还没有保存的项目", "No saved projects yet"));
-            self.render_if_open();
-            return;
-        }
-
-        let ordered: Vec<Project> = display_order(&self.doc.projects)
+        let mut ordered: Vec<Project> = display_order(&self.doc.projects)
             .into_iter()
             .cloned()
             .collect();
+        let recent_group = self.lang.pick("Winc 最近项目", "Recent in Winc");
+        for recent in &self.recent {
+            let key = recent.location.key();
+            if ordered.iter().any(|project| project.location.key() == key) {
+                continue;
+            }
+            ordered.push(Project {
+                alias: recent.name.clone(),
+                group: Some(recent_group.to_string()),
+                tags: Vec::new(),
+                location: recent.location.clone(),
+                extra: Map::new(),
+            });
+        }
+        if ordered.is_empty() {
+            self.notify_info(self.lang.pick(
+                "还没有保存的项目，Winc 也没有最近项目",
+                "No saved projects and no recent projects in Winc",
+            ));
+            self.render_if_open();
+            return;
+        }
         if ordered.len() > 1000 {
             self.notify_error(self.lang.pick(
                 "项目数量超过 1000，快速切换无法列出全部项目；请使用侧边栏",
@@ -578,29 +653,6 @@ fn parse_default_new_window(settings: Option<&Value>) -> bool {
     )
 }
 
-/// `winc/initialize.workspace` 与 `winc/workspaceChanged` 中的位置：
-/// `{"path": "...", "remote": null}` 或 `{"path": null, "remote": {"host", "path"}}`，或 null。
-fn parse_workspace(value: &Value) -> Option<Location> {
-    let object = value.as_object()?;
-    if let Some(remote) = object.get("remote").and_then(Value::as_object) {
-        let host = remote.get("host").and_then(Value::as_str).unwrap_or("");
-        let path = remote.get("path").and_then(Value::as_str).unwrap_or("");
-        if !host.is_empty() && !path.is_empty() {
-            return Some(Location::Remote {
-                host: host.to_string(),
-                path: path.to_string(),
-            });
-        }
-    }
-    let path = object
-        .get("path")
-        .and_then(Value::as_str)
-        .filter(|path| !path.is_empty())?;
-    Some(Location::Local {
-        path: path.to_string(),
-    })
-}
-
 fn open_error(error: &RpcError, lang: Lang) -> String {
     match error.code {
         -32004 => lang
@@ -657,13 +709,13 @@ mod tests {
     #[test]
     fn parses_local_remote_and_null_workspace() {
         let local = test_support::local_path("work/demo");
-        assert_eq!(parse_workspace(&Value::Null), None);
+        assert_eq!(Location::from_host(&Value::Null), None);
         assert_eq!(
-            parse_workspace(&json!({"path": local, "remote": null})),
+            Location::from_host(&json!({"path": local, "remote": null})),
             Some(Location::Local { path: local })
         );
         assert_eq!(
-            parse_workspace(
+            Location::from_host(
                 &json!({"path": null, "remote": {"host": "me@build", "path": "/srv/app"}})
             ),
             Some(Location::Remote {
@@ -671,7 +723,10 @@ mod tests {
                 path: "/srv/app".to_string()
             })
         );
-        assert_eq!(parse_workspace(&json!({"path": "", "remote": null})), None);
+        assert_eq!(
+            Location::from_host(&json!({"path": "", "remote": null})),
+            None
+        );
     }
 
     #[test]

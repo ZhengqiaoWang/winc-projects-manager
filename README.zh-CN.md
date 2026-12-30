@@ -81,7 +81,7 @@ winc plugin check plugins/winc-projects-manager
 已发布的版本不可变更：不要替换或重新上传已有 Release 的压缩包，否则已登记的校验值会全部失效。每次构建都要使用新的版本号和新的标签。工作流只创建尚不存在的 Release，并检查标签等于 `plugin.json` 中的 `v<version>`；`scripts/binaries.py` 同样会检查标签，并拒绝改动某个标签下已记录的二进制文件。
 
 1. 更新 `plugins/winc-projects-manager/plugin.json` 与 `plugins/winc-projects-manager/Cargo.toml` 的版本号，并在 `CHANGELOG.md` 记录改动，提交并推送到 `main`。
-2. 用 `v<版本号>` 打标签并推送（`git tag v0.1.0 && git push origin v0.1.0`），或在 Actions 中手动运行 **Native** 并填写该标签。工作流会运行检查，为 Windows x64/arm64 与 Linux x64/arm64 构建 `winc-projects-manager-<os>-<arch>.zip`，并创建带这些压缩包的 GitHub Release。
+2. 用 `v<版本号>` 打标签并推送（`git tag v0.1.0 && git push origin v0.1.0`），或在 Actions 中手动运行 **Native** 并填写该标签。工作流会运行检查，为 Windows、Linux 与 macOS（x64/arm64）构建 `winc-projects-manager-<os>-<arch>.zip`，并创建带这些压缩包的 GitHub Release。
 3. 在本机登录 GitHub CLI 后，把压缩包的地址、大小与 SHA-256 写入清单：
 
    ```sh

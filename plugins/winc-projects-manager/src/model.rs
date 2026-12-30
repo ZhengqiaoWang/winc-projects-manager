@@ -37,6 +37,29 @@ impl Location {
         matches!(self, Location::Remote { .. })
     }
 
+    /// 从 Winc 的位置对象解析：`{"path": "...", "remote": null}` 或
+    /// `{"path": null, "remote": {"host", "path"}}`。
+    pub fn from_host(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        if let Some(remote) = object.get("remote").and_then(Value::as_object) {
+            let host = remote.get("host").and_then(Value::as_str).unwrap_or("");
+            let path = remote.get("path").and_then(Value::as_str).unwrap_or("");
+            if !host.is_empty() && !path.is_empty() {
+                return Some(Self::Remote {
+                    host: host.to_string(),
+                    path: path.to_string(),
+                });
+            }
+        }
+        let path = object
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())?;
+        Some(Self::Local {
+            path: path.to_string(),
+        })
+    }
+
     /// 路径最后一段；根目录等没有名字时退回主机名或原路径。
     pub fn default_alias(&self) -> String {
         let (path, fallback) = match self {
@@ -151,6 +174,11 @@ pub fn group_item_id(name: Option<&str>) -> String {
         Some(name) => format!("g:{:016x}", fnv1a64(name)),
         None => "g:_none".to_string(),
     }
+}
+
+/// Winc 最近项目在侧边栏只读树中的 id。
+pub fn recent_item_id(location: &Location) -> String {
+    format!("r:{:016x}", fnv1a64(&location.key()))
 }
 
 fn push_tag(out: &mut Vec<String>, raw: &str) {

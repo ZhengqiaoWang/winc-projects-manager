@@ -1,11 +1,16 @@
 //! 侧边栏页面的节点构造（纯函数，便于测试）。
 
 use crate::i18n::{tr, Lang};
-use crate::model::{group_item_id, group_projects, project_item_id, Location, Project};
+use crate::model::{
+    group_item_id, group_projects, project_item_id, recent_item_id, Location, Project,
+};
+use crate::recent::RecentProject;
 use serde_json::{json, Value};
 
 pub const PAGE: &str = "projects";
 pub const TREE_ID: &str = "tree.main";
+pub const RECENT_TREE_ID: &str = "tree.recent";
+pub const FILTER_ID: &str = "filter";
 pub const STATUS_ID: &str = "current";
 
 pub const BTN_SAVE: &str = "save_current";
@@ -16,10 +21,39 @@ pub const BTN_OPEN_CURRENT: &str = "open_current";
 
 pub struct View<'a> {
     pub projects: &'a [Project],
+    pub recent: &'a [RecentProject],
+    pub filter: &'a str,
     pub workspace: Option<&'a Location>,
     pub selected: Option<&'a str>,
     pub error: Option<&'a str>,
     pub lang: Lang,
+}
+
+fn contains_ci(haystack: &str, needle: &str) -> bool {
+    haystack.to_lowercase().contains(needle)
+}
+
+/// 别名、分组、标签与位置任一包含关键词即命中（忽略大小写）。
+pub fn matches_project(project: &Project, keyword: &str) -> bool {
+    if keyword.is_empty() {
+        return true;
+    }
+    let needle = keyword.to_lowercase();
+    contains_ci(&project.alias, &needle)
+        || project
+            .group
+            .as_deref()
+            .is_some_and(|group| contains_ci(group, &needle))
+        || project.tags.iter().any(|tag| contains_ci(tag, &needle))
+        || contains_ci(&project.location.display(), &needle)
+}
+
+pub fn matches_recent(recent: &RecentProject, keyword: &str) -> bool {
+    if keyword.is_empty() {
+        return true;
+    }
+    let needle = keyword.to_lowercase();
+    contains_ci(&recent.name, &needle) || contains_ci(&recent.location.display(), &needle)
 }
 
 pub fn clip_chars(text: &str, max: usize) -> String {
@@ -182,20 +216,46 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         return nodes;
     }
 
-    if view.projects.is_empty() {
+    let keyword = view.filter.trim();
+    nodes.push(json!({
+        "type": "input",
+        "id": FILTER_ID,
+        "value": view.filter,
+        "placeholder": lang.pick(
+            "搜索项目（别名、分组、标签、路径）",
+            "Filter projects (alias, group, tag, path)"
+        )
+    }));
+
+    let filtered: Vec<Project> = view
+        .projects
+        .iter()
+        .filter(|project| matches_project(project, keyword))
+        .cloned()
+        .collect();
+    let filtered_view = View {
+        projects: &filtered,
+        ..*view
+    };
+    let selected = view
+        .selected
+        .filter(|selected| selection_exists(&filtered_view, selected));
+
+    if filtered.is_empty() {
         nodes.push(json!({
             "type": "text",
             "muted": true,
-            "text": lang.pick(
-                "还没有保存的项目。打开一个文件夹后，点击上方「保存当前文件夹为项目」；也可以直接编辑 projects.json。",
-                "No saved projects yet. Open a folder and click Save Current Folder as Project above, or edit projects.json directly."
-            )
+            "text": if keyword.is_empty() {
+                lang.pick(
+                    "还没有保存的项目。打开一个文件夹后，点击上方「保存当前文件夹为项目」；也可以直接编辑 projects.json。",
+                    "No saved projects yet. Open a folder and click Save Current Folder as Project above, or edit projects.json directly."
+                )
+            } else {
+                lang.pick("没有匹配的项目", "No matching projects")
+            }
         }));
     } else {
-        let groups = group_projects(view.projects);
-        let selected = view
-            .selected
-            .filter(|selected| selection_exists(view, selected));
+        let groups = group_projects(&filtered);
         let items: Vec<Value> = groups
             .iter()
             .map(|group| {
@@ -225,9 +285,64 @@ pub fn build_nodes(view: &View<'_>) -> Vec<Value> {
         }));
     }
 
-    if let Some(selected) = view.selected {
-        if let Some(project) = view
-            .projects
+    let recent_items: Vec<Value> = view
+        .recent
+        .iter()
+        .filter(|recent| matches_recent(recent, keyword))
+        .map(|recent| {
+            let is_current = current_key.as_deref() == Some(recent.location.key().as_str());
+            let saved = view
+                .projects
+                .iter()
+                .any(|project| project.location.key() == recent.location.key());
+            let text = if is_current {
+                format!("• {}", recent.name)
+            } else if recent.pinned {
+                format!("★ {}", recent.name)
+            } else {
+                recent.name.clone()
+            };
+            let mut details: Vec<String> = Vec::new();
+            if recent.window.is_some() && !is_current {
+                details.push(
+                    lang.pick("其他窗口打开中", "Open in another window")
+                        .to_string(),
+                );
+            }
+            if saved {
+                details.push(lang.pick("已保存", "Saved").to_string());
+            } else {
+                details.push(lang.pick("未保存", "Not saved").to_string());
+            }
+            let icon = if recent.location.is_remote() {
+                "icons/project-remote.svg"
+            } else {
+                "icons/project.svg"
+            };
+            json!({
+                "id": recent_item_id(&recent.location),
+                "text": text,
+                "detail": format!("{} · {}", recent.location.display(), details.join(" · ")),
+                "icon": icon
+            })
+        })
+        .collect();
+    if !recent_items.is_empty() {
+        nodes.push(json!({"type": "separator"}));
+        nodes.push(json!({
+            "type": "text",
+            "text": lang.pick("Winc 最近项目（点击直接打开）", "Recent in Winc (click to open)"),
+            "muted": true
+        }));
+        nodes.push(json!({
+            "type": "tree",
+            "id": RECENT_TREE_ID,
+            "items": recent_items
+        }));
+    }
+
+    if let Some(selected) = selected {
+        if let Some(project) = filtered
             .iter()
             .find(|project| project_item_id(project) == selected)
         {
@@ -348,6 +463,8 @@ mod tests {
             path: test_support::local_path("work/local"),
         };
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: Some(&workspace),
             selected: None,
@@ -379,6 +496,8 @@ mod tests {
             path: test_support::local_path("work/other"),
         };
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: Some(&workspace),
             selected: None,
@@ -392,6 +511,8 @@ mod tests {
     fn no_folder_message() {
         let doc = fixture();
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -408,6 +529,8 @@ mod tests {
         let doc = fixture();
         let id = project_item_id(&doc.projects[0]);
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: Some(&id),
@@ -430,6 +553,8 @@ mod tests {
         let doc = fixture();
         let group_id = group_item_id(Some("工作"));
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: Some(&group_id),
@@ -444,6 +569,8 @@ mod tests {
     fn stale_selection_is_sent_as_null() {
         let doc = fixture();
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: Some("p:gone"),
@@ -457,6 +584,8 @@ mod tests {
     #[test]
     fn empty_projects_shows_hint() {
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &[],
             workspace: None,
             selected: None,
@@ -475,6 +604,8 @@ mod tests {
             path: test_support::local_path("work/other"),
         };
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: Some(&workspace),
             selected: None,
@@ -494,6 +625,8 @@ mod tests {
     fn theme_uses_no_hardcoded_colors_and_clips_text() {
         let doc = fixture();
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -527,6 +660,8 @@ mod tests {
         let id = project_item_id(&doc.projects[0]);
 
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: Some(&Location::Local {
                 path: test_support::local_path("work/other"),
@@ -554,6 +689,8 @@ mod tests {
         assert!(!json.contains("未分组"), "{json}");
 
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -564,6 +701,8 @@ mod tests {
         assert!(json.contains("No folder is open in this window"), "{json}");
 
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &doc.projects,
             workspace: None,
             selected: None,
@@ -578,6 +717,8 @@ mod tests {
         );
 
         let nodes = build_nodes(&View {
+            recent: &[],
+            filter: "",
             projects: &[],
             workspace: None,
             selected: None,
@@ -587,5 +728,154 @@ mod tests {
         let json = serde_json::to_string(&nodes).unwrap();
         assert!(json.contains("No saved projects yet"), "{json}");
         assert!(json.contains("Save Current Folder as Project"), "{json}");
+    }
+
+    fn recent_fixture() -> Vec<RecentProject> {
+        vec![
+            RecentProject {
+                location: Location::Local {
+                    path: test_support::local_path("work/local"),
+                },
+                name: "Demo".into(),
+                pinned: true,
+                opened_at: Some(1700000000),
+                window: Some(2),
+            },
+            RecentProject {
+                location: Location::Remote {
+                    host: "me@build".into(),
+                    path: "/srv/app".into(),
+                },
+                name: "Server".into(),
+                pinned: false,
+                opened_at: None,
+                window: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn renders_filter_input_and_filters_by_alias_group_tag_path() {
+        let doc = fixture();
+        let recent = recent_fixture();
+        let nodes_for = |filter: &str| {
+            build_nodes(&View {
+                projects: &doc.projects,
+                recent: &recent,
+                filter,
+                workspace: None,
+                selected: None,
+                error: None,
+                lang: Lang::Zh,
+            })
+        };
+
+        let nodes = nodes_for("c++");
+        let input = find_node(&nodes, FILTER_ID).expect("filter input");
+        assert_eq!(input["value"], "c++");
+        let tree = find_node(&nodes, TREE_ID).expect("tree");
+        let groups = tree["items"].as_array().unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["text"], "工作");
+        assert_eq!(groups[0]["items"][0]["text"], "本地项目");
+        assert!(find_node(&nodes, RECENT_TREE_ID).is_none());
+
+        let host = nodes_for("me@build");
+        let tree = find_node(&host, TREE_ID).unwrap();
+        assert_eq!(
+            tree["items"].as_array().unwrap()[0]["items"][0]["text"],
+            "远端项目"
+        );
+        let upper = nodes_for("WORK/LOCAL");
+        let tree = find_node(&upper, TREE_ID).unwrap();
+        assert_eq!(
+            tree["items"].as_array().unwrap()[0]["items"][0]["text"],
+            "本地项目"
+        );
+        let group = nodes_for("工作");
+        let tree = find_node(&group, TREE_ID).unwrap();
+        assert_eq!(tree["items"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn empty_filter_result_hides_tree_and_detail() {
+        let doc = fixture();
+        let id = project_item_id(&doc.projects[0]);
+        let recent = recent_fixture();
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "no-such-project",
+            workspace: None,
+            selected: Some(&id),
+            error: None,
+            lang: Lang::En,
+        });
+        assert!(find_node(&nodes, TREE_ID).is_none());
+        assert!(find_node(&nodes, RECENT_TREE_ID).is_none());
+        assert!(find_node(&nodes, "detail").is_none());
+        assert!(serde_json::to_string(&nodes)
+            .unwrap()
+            .contains("No matching projects"));
+        assert!(serde_json::to_string(&nodes)
+            .unwrap()
+            .contains("Filter projects"));
+    }
+
+    #[test]
+    fn renders_recent_section_with_status_marks_and_filter() {
+        let doc = fixture();
+        let recent = recent_fixture();
+        let workspace = Location::Local {
+            path: test_support::local_path("work/local"),
+        };
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "",
+            workspace: Some(&workspace),
+            selected: None,
+            error: None,
+            lang: Lang::Zh,
+        });
+        let tree = find_node(&nodes, RECENT_TREE_ID).expect("recent tree");
+        let items = tree["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["id"], recent_item_id(&recent[0].location));
+        assert_eq!(items[0]["text"], "• Demo");
+        assert!(items[0]["detail"].as_str().unwrap().contains("已保存"));
+        assert_eq!(items[1]["text"], "Server");
+        assert!(items[1]["detail"].as_str().unwrap().contains("未保存"));
+        assert_eq!(items[1]["icon"], "icons/project-remote.svg");
+
+        let nodes = build_nodes(&View {
+            projects: &doc.projects,
+            recent: &recent,
+            filter: "me@build",
+            workspace: None,
+            selected: None,
+            error: None,
+            lang: Lang::En,
+        });
+        let tree = find_node(&nodes, RECENT_TREE_ID).expect("recent tree");
+        assert_eq!(tree["items"].as_array().unwrap().len(), 1);
+        assert_eq!(tree["items"][0]["text"], "Server");
+        let en = serde_json::to_string(&nodes).unwrap();
+        assert!(en.contains("Recent in Winc (click to open)"), "{en}");
+        assert!(en.contains("Not saved"), "{en}");
+    }
+
+    #[test]
+    fn filter_input_is_hidden_in_error_state() {
+        let nodes = build_nodes(&View {
+            projects: &[],
+            recent: &[],
+            filter: "x",
+            workspace: None,
+            selected: None,
+            error: Some("broken"),
+            lang: Lang::Zh,
+        });
+        assert!(find_node(&nodes, FILTER_ID).is_none());
     }
 }

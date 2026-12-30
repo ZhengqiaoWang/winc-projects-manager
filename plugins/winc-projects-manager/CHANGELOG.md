@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Add macOS support: prebuilt archives for macOS arm64 and x64, ad-hoc signed during the release
+  build, alongside the existing Windows and Linux targets.
+- Add a sidebar search field that filters saved projects by alias, group, tag and location, and
+  Winc's recent projects by name and location.
+- Show Winc's recent projects and projects open in other windows in a read-only sidebar section;
+  click an entry to open it directly, and include unsaved recent projects in Quick Switch.
 - Handwritten remote (SSH) projects must have their folder opened in Winc once before they can be
   opened from this plugin; the `-32006` error message now explains this, and the README documents
   the prerequisite.
